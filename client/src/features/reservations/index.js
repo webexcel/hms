@@ -1,4 +1,4 @@
-export { default as useReservations, gstInclusiveRate, STATUS_OPTIONS, SOURCE_OPTIONS, PAYMENT_OPTIONS, GUEST_OPTIONS, initialFormData, getInitials, getStatusBadgeClass } from './hooks/useReservations';
+export { default as useReservations, gstInclusiveRate, gstExclusiveRate, STATUS_OPTIONS, SOURCE_OPTIONS, PAYMENT_OPTIONS, GUEST_OPTIONS, initialFormData, getInitials, getStatusBadgeClass } from './hooks/useReservations';
 export { default as ReservationActionBar } from './components/ReservationActionBar';
 export { default as ReservationTabs } from './components/ReservationTabs';
 export { default as CalendarView } from './components/CalendarView';

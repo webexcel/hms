@@ -5,7 +5,7 @@ import 'react-date-range/dist/theme/default.css';
 import dayjs from 'dayjs';
 import { formatDate, formatCurrency, capitalize } from '../../../utils/formatters';
 import {
-  gstInclusiveRate, SOURCE_OPTIONS, PAYMENT_OPTIONS, GUEST_OPTIONS,
+  gstInclusiveRate, gstExclusiveRate, SOURCE_OPTIONS, PAYMENT_OPTIONS, GUEST_OPTIONS,
 } from '../hooks/useReservations';
 
 function parseToDate(val) {
@@ -686,9 +686,23 @@ export default function ReservationFormModal({
                         </>
                       ) : (
                         <>
-                          <div className="summary-row">
-                            <span className="label">Rate/Night <small style={{ opacity: 0.6 }}>(incl. GST)</small></span>
-                            <span className="value">{formatCurrency(rateInclGst)}</span>
+                          <div className="summary-row" style={{ alignItems: 'center' }}>
+                            <span className="label">Rate/Night <small style={{ opacity: 0.6 }}>(incl. GST — editable)</small></span>
+                            <span className="value" style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+                              <span style={{ fontSize: 12 }}>₹</span>
+                              <input
+                                type="number"
+                                min="0"
+                                value={rateInclGst || ''}
+                                onChange={e => {
+                                  const inc = e.target.value;
+                                  const base = inc === '' ? '' : gstExclusiveRate(inc);
+                                  setFormData(prev => ({ ...prev, rate_per_night: base }));
+                                }}
+                                title="Enter final negotiated price incl. 5% GST; tariff auto-calculated"
+                                style={{ width: 90, padding: '2px 6px', fontSize: 13, fontWeight: 700, border: '1px solid #d1d5db', borderRadius: 6, textAlign: 'right' }}
+                              />
+                            </span>
                           </div>
                           {totalMiscCalc > 0 && (
                             <div className="summary-row" style={{ color: '#7c3aed' }}>

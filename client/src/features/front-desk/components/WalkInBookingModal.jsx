@@ -1,6 +1,6 @@
 import { Modal } from 'react-bootstrap';
 import { capitalize, formatCurrency } from '../../../utils/formatters';
-import { gstInclusiveRate } from '../hooks/useFrontDesk';
+import { gstInclusiveRate, gstExclusiveRate } from '../hooks/useFrontDesk';
 import dayjs from 'dayjs';
 
 /* ── palette ── */
@@ -243,7 +243,7 @@ export default function WalkInBookingModal({
                         min={bookingForm.check_in_date}
                         onChange={e => setBookingForm({ ...bookingForm, check_out_date: e.target.value })} style={sInput} />
                     </div>
-                    <div className="col-4">
+                    <div className="col-3">
                       <label style={sLabel}>Adults</label>
                       <input type="number" className="form-control form-control-sm" min="1" max={selectedRoom?.max_occupancy || 4} value={bookingForm.adults}
                         onChange={e => {
@@ -258,23 +258,37 @@ export default function WalkInBookingModal({
                           setBookingForm({ ...bookingForm, adults, rate_per_night: newRate });
                         }} style={sInput} />
                     </div>
-                    <div className="col-4">
+                    <div className="col-3">
                       <label style={sLabel}>Children</label>
                       <input type="number" className="form-control form-control-sm" min="0" value={bookingForm.children}
                         onChange={e => setBookingForm({ ...bookingForm, children: parseInt(e.target.value) || 0 })} style={sInput} />
                     </div>
-                    <div className="col-4">
+                    <div className="col-3">
                       <label style={sLabel}>
                         Rate/Night
-                        {bookingForm.adults === 1 && selectedRoom?.single_rate && <span style={{ fontSize: 9, color: P.teal, marginLeft: 4 }}>(Single)</span>}
-                        {bookingForm.adults === 2 && selectedRoom?.double_rate && <span style={{ fontSize: 9, color: P.teal, marginLeft: 4 }}>(Double)</span>}
-                        {bookingForm.adults >= 3 && selectedRoom?.triple_rate && <span style={{ fontSize: 9, color: P.teal, marginLeft: 4 }}>(Triple)</span>}
+                        {bookingForm.adults === 1 && selectedRoom?.single_rate && <span style={{ fontSize: 9, color: P.teal, marginLeft: 4 }}>(S)</span>}
+                        {bookingForm.adults === 2 && selectedRoom?.double_rate && <span style={{ fontSize: 9, color: P.teal, marginLeft: 4 }}>(D)</span>}
+                        {bookingForm.adults >= 3 && selectedRoom?.triple_rate && <span style={{ fontSize: 9, color: P.teal, marginLeft: 4 }}>(T)</span>}
                       </label>
                       <input type="number" className="form-control form-control-sm" min="0"
                         value={bookingForm.rate_per_night || ''}
                         onChange={e => setBookingForm({ ...bookingForm, rate_per_night: e.target.value })}
                         style={{ ...sInput, borderColor: P.teal, background: P.tealLight, color: P.teal, fontWeight: 700 }}
                         title="Base rate (editable). GST will be added in summary." />
+                    </div>
+                    <div className="col-3">
+                      <label style={sLabel}>
+                        Final ₹ <span style={{ fontSize: 9, color: P.muted, marginLeft: 2 }}>(incl GST)</span>
+                      </label>
+                      <input type="number" className="form-control form-control-sm" min="0"
+                        value={bookingForm.rate_per_night ? gstInclusiveRate(bookingForm.rate_per_night) : ''}
+                        onChange={e => {
+                          const inclusive = e.target.value;
+                          const base = inclusive === '' ? '' : gstExclusiveRate(inclusive);
+                          setBookingForm({ ...bookingForm, rate_per_night: base });
+                        }}
+                        style={{ ...sInput, borderColor: P.accent, background: P.accentLight, color: P.ink, fontWeight: 700 }}
+                        title="Enter final negotiated price (incl. 5% GST). Tariff auto-calculated." />
                     </div>
                   </>
                 )}

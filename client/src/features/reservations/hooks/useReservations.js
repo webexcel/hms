@@ -5,8 +5,13 @@ import { formatCurrency } from '../../../utils/formatters';
 import toast from 'react-hot-toast';
 import dayjs from 'dayjs';
 
-// GST-inclusive rate helper
+// GST-inclusive rate helper (5% GST)
 export const gstInclusiveRate = (baseRate) => Math.round((parseFloat(baseRate) || 0) * 1.05);
+// Reverse: inclusive → base
+export const gstExclusiveRate = (inclusive) => {
+  const v = parseFloat(inclusive) || 0;
+  return Math.round((v / 1.05) * 100) / 100;
+};
 
 export const STATUS_OPTIONS = [
   { label: 'All Reservations', value: '' },

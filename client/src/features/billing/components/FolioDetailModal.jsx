@@ -565,12 +565,28 @@ function ChargesBreakdown({ billingItems, newItem, setNewItem, handleAddItem, se
                       </td>
                       <td className="text-center">{qty}</td>
                       <td className="text-end">
-                        {isEditing ? (
-                          <input type="number" className="form-control form-control-sm text-end"
-                            style={{ fontSize: 12, padding: '2px 6px', maxWidth: 110, marginLeft: 'auto' }}
-                            value={editAmount} onChange={e => setEditAmount(e.target.value)}
-                            autoFocus min="0" step="0.01" />
-                        ) : formatCurrency(unit)}
+                        {isEditing ? (() => {
+                          const gstDivisor = 1 + (gstPct / 100);
+                          const inclVal = parseFloat(editAmount) ? Math.round(parseFloat(editAmount) * gstDivisor * 100) / 100 : '';
+                          return (
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: 2, alignItems: 'flex-end' }}>
+                              <input type="number" className="form-control form-control-sm text-end"
+                                style={{ fontSize: 12, padding: '2px 6px', maxWidth: 110 }}
+                                value={editAmount} onChange={e => setEditAmount(e.target.value)}
+                                autoFocus min="0" step="0.01" title="Base rate (excl GST)" placeholder="Base" />
+                              <input type="number" className="form-control form-control-sm text-end"
+                                style={{ fontSize: 11, padding: '2px 6px', maxWidth: 110, background: '#fef3c7', color: '#92400e', fontWeight: 600 }}
+                                value={inclVal}
+                                onChange={e => {
+                                  const inc = parseFloat(e.target.value);
+                                  if (isNaN(inc)) { setEditAmount(''); return; }
+                                  const base = gstDivisor > 0 ? inc / gstDivisor : inc;
+                                  setEditAmount(String(Math.round(base * 100) / 100));
+                                }}
+                                min="0" step="0.01" title={`Final price (incl ${gstPct}% GST) — base auto-calculated`} placeholder="Incl GST" />
+                            </div>
+                          );
+                        })() : formatCurrency(unit)}
                       </td>
                       <td className="text-end">{formatCurrency(previewAmt)}</td>
                       <td className="text-center">{gstPct}%</td>

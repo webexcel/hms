@@ -1,6 +1,6 @@
 import { Modal } from 'react-bootstrap';
 import { formatDate, formatCurrency, capitalize } from '../../../utils/formatters';
-import { gstInclusiveRate } from '../hooks/useFrontDesk';
+import { gstInclusiveRate, gstExclusiveRate } from '../hooks/useFrontDesk';
 import toast from 'react-hot-toast';
 
 export default function CheckInModal({
@@ -118,20 +118,34 @@ export default function CheckInModal({
                 {adjustRate && (
                   <>
                     <div className="row g-2 align-items-end">
-                      <div className="col-md-4">
+                      <div className="col-md-3">
                         <label style={{ fontSize: 12, color: '#92400e', display: 'block', marginBottom: 4 }}>Standard Rate</label>
                         <div style={{ background: '#fff', padding: '10px 12px', borderRadius: 8, fontWeight: 600, color: '#64748b', textDecoration: 'line-through' }}>
-                          {formatCurrency(gstInclusiveRate(originalRate))}/night
+                          {formatCurrency(gstInclusiveRate(originalRate))}
                         </div>
                       </div>
-                      <div className="col-md-4">
-                        <label style={{ fontSize: 12, color: '#92400e', display: 'block', marginBottom: 4 }}>New Rate/Night *</label>
+                      <div className="col-md-3">
+                        <label style={{ fontSize: 12, color: '#92400e', display: 'block', marginBottom: 4 }}>Tariff (excl GST) *</label>
                         <div className="input-group input-group-sm">
                           <span className="input-group-text" style={{ borderRadius: '8px 0 0 8px' }}>Rs</span>
                           <input type="number" className="form-control" value={newRate} onChange={e => setNewRate(e.target.value)} min="0" style={{ borderRadius: '0 8px 8px 0' }} />
                         </div>
                       </div>
-                      <div className="col-md-4">
+                      <div className="col-md-3">
+                        <label style={{ fontSize: 12, color: '#92400e', display: 'block', marginBottom: 4 }}>Final ₹ (incl GST)</label>
+                        <div className="input-group input-group-sm">
+                          <span className="input-group-text" style={{ borderRadius: '8px 0 0 8px' }}>Rs</span>
+                          <input type="number" className="form-control"
+                            value={newRate === '' || newRate == null ? '' : gstInclusiveRate(newRate)}
+                            onChange={e => {
+                              const inc = e.target.value;
+                              setNewRate(inc === '' ? '' : gstExclusiveRate(inc));
+                            }}
+                            min="0" style={{ borderRadius: '0 8px 8px 0', background: '#fffbeb', fontWeight: 700 }}
+                            title="Enter negotiated final price; tariff auto-calculated" />
+                        </div>
+                      </div>
+                      <div className="col-md-3">
                         <button type="button" className="btn btn-sm w-100" style={{ background: '#d97706', color: '#fff', borderRadius: 8, padding: 8 }} onClick={handleApplyRate}>
                           <i className="bi bi-check-lg me-1"></i>Apply Rate
                         </button>

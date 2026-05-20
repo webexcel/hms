@@ -10,3 +10,6 @@ Thumbs.db
 server/backups/
 server/logs/
 reference/
+
+# Database dumps (contain real guest PII + password hashes — never commit)
+*.sql

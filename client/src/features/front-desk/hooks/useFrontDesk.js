@@ -5,8 +5,13 @@ import { useAuth } from '../../../context/AuthContext';
 import toast from 'react-hot-toast';
 import dayjs from 'dayjs';
 
-// GST-inclusive rate helper: base rate → display rate (incl. 12% GST)
+// GST-inclusive rate helper: base rate → display rate (incl. 5% GST)
 export const gstInclusiveRate = (baseRate) => Math.round((parseFloat(baseRate) || 0) * 1.05);
+// Reverse: inclusive price → base tariff (strips 5% GST). Returns 2-dp number.
+export const gstExclusiveRate = (inclusive) => {
+  const v = parseFloat(inclusive) || 0;
+  return Math.round((v / 1.05) * 100) / 100;
+};
 
 export const STATUS_FILTERS = ['all', 'available', 'occupied', 'reserved', 'maintenance', 'cleaning'];
 export const LEGEND_ITEMS = [
