@@ -8,6 +8,7 @@ import {
   UsersTab,
   NotificationsTab,
   BillingTab,
+  MenuMasterTab,
   IntegrationsTab,
   BackupSecurityTab,
   AddUserModal,
@@ -28,6 +29,7 @@ const SettingsPage = () => {
     users: <UsersTab {...s} />,
     notifications: <NotificationsTab {...s} />,
     billing: <BillingTab {...s} />,
+    menu: <MenuMasterTab />,
     integrations: <IntegrationsTab {...s} />,
     backup: <BackupSecurityTab {...s} />,
   };

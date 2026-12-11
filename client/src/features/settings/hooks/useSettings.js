@@ -176,6 +176,7 @@ export default function useSettings() {
     { key: 'users', icon: 'bi-people', label: 'Users & Permissions' },
     { key: 'notifications', icon: 'bi-bell', label: 'Notifications' },
     { key: 'billing', icon: 'bi-credit-card', label: 'Billing & Taxes' },
+    { key: 'menu', icon: 'bi-journal-text', label: 'Menu Master' },
     { key: 'integrations', icon: 'bi-plug', label: 'Integrations' },
     { key: 'backup', icon: 'bi-cloud-arrow-up', label: 'Backup & Security' }
   ];

@@ -10,8 +10,9 @@ const MenuTable = ({
   handleEditMenuItem,
   handleDeleteMenuItem,
   handleToggleAvailability,
+  availabilityOnly = false, // restaurant staff: only the Available switch, no rate / edit / delete
 }) => (
-  <div className="col-lg-8">
+  <div className={availabilityOnly ? 'col-12' : 'col-lg-8'}>
     <div
       className="card"
       style={{ borderRadius: 12, border: 'none', boxShadow: '0 2px 12px rgba(0,0,0,0.08)' }}
@@ -51,16 +52,16 @@ const MenuTable = ({
                 <th style={{ width: 30 }}></th>
                 <th>Name</th>
                 <th>Category</th>
-                <th className="text-end">Price</th>
+                {!availabilityOnly && <th className="text-end">Price</th>}
                 <th className="text-center">Available</th>
-                <th className="text-center">Actions</th>
+                {!availabilityOnly && <th className="text-center">Actions</th>}
               </tr>
             </thead>
             <tbody>
               {filteredMenuItems.length === 0 && (
                 <tr>
-                  <td colSpan="6" className="text-center text-muted py-4">
-                    No menu items found. Add your first item!
+                  <td colSpan={availabilityOnly ? 4 : 6} className="text-center text-muted py-4">
+                    {availabilityOnly ? 'No menu items found.' : 'No menu items found. Add your first item!'}
                   </td>
                 </tr>
               )}
@@ -78,9 +79,11 @@ const MenuTable = ({
                       {capitalize(item.category?.replace('_', ' '))}
                     </span>
                   </td>
-                  <td className="text-end" style={{ fontWeight: 700 }}>
-                    {formatCurrency(item.price)}
-                  </td>
+                  {!availabilityOnly && (
+                    <td className="text-end" style={{ fontWeight: 700 }}>
+                      {formatCurrency(item.price)}
+                    </td>
+                  )}
                   <td className="text-center">
                     <div className="form-check form-switch d-flex justify-content-center mb-0">
                       <input
@@ -92,22 +95,24 @@ const MenuTable = ({
                       />
                     </div>
                   </td>
-                  <td className="text-center">
-                    <button
-                      className="btn btn-sm btn-outline-primary me-1"
-                      style={{ borderRadius: 6, fontSize: 11, padding: '2px 8px' }}
-                      onClick={() => handleEditMenuItem(item)}
-                    >
-                      <i className="bi bi-pencil"></i>
-                    </button>
-                    <button
-                      className="btn btn-sm btn-outline-danger"
-                      style={{ borderRadius: 6, fontSize: 11, padding: '2px 8px' }}
-                      onClick={() => handleDeleteMenuItem(item.id)}
-                    >
-                      <i className="bi bi-trash"></i>
-                    </button>
-                  </td>
+                  {!availabilityOnly && (
+                    <td className="text-center">
+                      <button
+                        className="btn btn-sm btn-outline-primary me-1"
+                        style={{ borderRadius: 6, fontSize: 11, padding: '2px 8px' }}
+                        onClick={() => handleEditMenuItem(item)}
+                      >
+                        <i className="bi bi-pencil"></i>
+                      </button>
+                      <button
+                        className="btn btn-sm btn-outline-danger"
+                        style={{ borderRadius: 6, fontSize: 11, padding: '2px 8px' }}
+                        onClick={() => handleDeleteMenuItem(item.id)}
+                      >
+                        <i className="bi bi-trash"></i>
+                      </button>
+                    </td>
+                  )}
                 </tr>
               ))}
             </tbody>

@@ -21,7 +21,7 @@ const TabSwitcher = ({ activeTab, setActiveTab }) => (
       onClick={() => setActiveTab('menu')}
       style={{ borderRadius: 8, fontWeight: 700, fontSize: 13, padding: '8px 20px' }}
     >
-      <i className="bi bi-journal-text me-1"></i> Menu Master
+      <i className="bi bi-toggle-on me-1"></i> Menu Availability
     </button>
   </div>
 );

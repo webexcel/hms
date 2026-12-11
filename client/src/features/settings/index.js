@@ -5,6 +5,7 @@ export { default as RoomConfigTab } from './components/RoomConfigTab';
 export { default as UsersTab } from './components/UsersTab';
 export { default as NotificationsTab } from './components/NotificationsTab';
 export { default as BillingTab } from './components/BillingTab';
+export { default as MenuMasterTab } from './components/MenuMasterTab';
 export { default as IntegrationsTab } from './components/IntegrationsTab';
 export { default as BackupSecurityTab } from './components/BackupSecurityTab';
 export { default as AddUserModal } from './components/AddUserModal';

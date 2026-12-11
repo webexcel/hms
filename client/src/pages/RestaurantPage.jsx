@@ -5,7 +5,6 @@ import {
   TabSwitcher,
   NewOrderForm,
   OrdersList,
-  MenuForm,
   MenuTable,
   WalkInBills,
 } from '../features/restaurant';
@@ -21,9 +20,6 @@ const RestaurantPage = () => {
     menuFilter,
     setMenuFilter,
     orderForm,
-    menuForm,
-    setMenuForm,
-    editingMenuId,
     rooms,
     menuItems,
     filteredOrders,
@@ -42,10 +38,6 @@ const RestaurantPage = () => {
     isFormValid,
     handlePlaceOrder,
     handlePostToRoom,
-    handleSaveMenuItem,
-    handleEditMenuItem,
-    handleCancelEdit,
-    handleDeleteMenuItem,
     handleToggleAvailability,
     handleUpdateOrderStatus,
     fetchData,
@@ -108,20 +100,12 @@ const RestaurantPage = () => {
 
       {activeTab === 'menu' && (
         <div className="row g-4">
-          <MenuForm
-            menuForm={menuForm}
-            setMenuForm={setMenuForm}
-            editingMenuId={editingMenuId}
-            handleSaveMenuItem={handleSaveMenuItem}
-            handleCancelEdit={handleCancelEdit}
-          />
           <MenuTable
+            availabilityOnly
             menuItems={menuItems}
             filteredMenuItems={filteredMenuItems}
             menuFilter={menuFilter}
             setMenuFilter={setMenuFilter}
-            handleEditMenuItem={handleEditMenuItem}
-            handleDeleteMenuItem={handleDeleteMenuItem}
             handleToggleAvailability={handleToggleAvailability}
           />
         </div>

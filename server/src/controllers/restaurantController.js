@@ -301,6 +301,25 @@ const updateMenuItem = async (req, res, next) => {
   }
 };
 
+// PUT /menu/:id/availability — Toggle availability only (restaurant staff; rate stays admin-only)
+const updateMenuAvailability = async (req, res, next) => {
+  try {
+    const { MenuItem } = req.db;
+    const { is_available } = req.body;
+    if (typeof is_available !== 'boolean') {
+      return res.status(400).json({ success: false, message: 'is_available must be true or false' });
+    }
+    const menuItem = await MenuItem.findByPk(req.params.id);
+    if (!menuItem) {
+      return res.status(404).json({ success: false, message: 'Menu item not found' });
+    }
+    await menuItem.update({ is_available });
+    res.json({ success: true, data: menuItem });
+  } catch (error) {
+    next(error);
+  }
+};
+
 const deleteMenuItem = async (req, res, next) => {
   try {
     const { MenuItem, RestaurantOrderItem } = req.db;
@@ -405,5 +424,6 @@ module.exports = {
   listMenu,
   createMenuItem,
   updateMenuItem,
+  updateMenuAvailability,
   deleteMenuItem,
 };

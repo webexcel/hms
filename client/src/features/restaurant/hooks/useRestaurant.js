@@ -9,14 +9,6 @@ const INITIAL_ORDER_FORM = {
   guest_name: '',
 };
 
-const INITIAL_MENU_FORM = {
-  name: '',
-  category: 'main_course',
-  price: '',
-  is_veg: true,
-  description: '',
-};
-
 export const CATEGORIES = [
   { value: 'breakfast', label: 'Breakfast' },
   { value: 'starters', label: 'Starters' },
@@ -38,8 +30,6 @@ export function useRestaurant() {
 
   const [orderForm, setOrderForm] = useState(INITIAL_ORDER_FORM);
 
-  const [menuForm, setMenuForm] = useState(INITIAL_MENU_FORM);
-  const [editingMenuId, setEditingMenuId] = useState(null);
   const [menuFilter, setMenuFilter] = useState('all');
 
   const api = useApi();
@@ -202,56 +192,9 @@ export function useRestaurant() {
 
   // ---- Menu Master Handlers ----
 
-  const handleSaveMenuItem = async () => {
-    if (!menuForm.name || !menuForm.price || !menuForm.category) {
-      toast.error('Name, category and price are required');
-      return;
-    }
-    try {
-      if (editingMenuId) {
-        await api.put(`/restaurant/menu/${editingMenuId}`, menuForm);
-        toast.success('Menu item updated');
-      } else {
-        await api.post('/restaurant/menu', menuForm);
-        toast.success('Menu item added');
-      }
-      setMenuForm(INITIAL_MENU_FORM);
-      setEditingMenuId(null);
-      fetchData();
-    } catch (error) {
-      toast.error(error?.response?.data?.message || 'Failed to save menu item');
-    }
-  };
-
-  const handleEditMenuItem = (item) => {
-    setMenuForm({
-      name: item.name,
-      category: item.category,
-      price: item.price,
-      is_veg: item.is_veg,
-      description: item.description || '',
-    });
-    setEditingMenuId(item.id);
-  };
-
-  const handleCancelEdit = () => {
-    setEditingMenuId(null);
-    setMenuForm(INITIAL_MENU_FORM);
-  };
-
-  const handleDeleteMenuItem = async (id) => {
-    try {
-      await api.del(`/restaurant/menu/${id}`);
-      toast.success('Menu item deleted');
-      fetchData();
-    } catch {
-      toast.error('Failed to delete menu item');
-    }
-  };
-
   const handleToggleAvailability = async (itemId, currentStatus) => {
     try {
-      await api.put(`/restaurant/menu/${itemId}`, { is_available: !currentStatus });
+      await api.put(`/restaurant/menu/${itemId}/availability`, { is_available: !currentStatus });
       toast.success('Availability updated');
       fetchData();
     } catch {
@@ -285,9 +228,6 @@ export function useRestaurant() {
     menuFilter,
     setMenuFilter,
     orderForm,
-    menuForm,
-    setMenuForm,
-    editingMenuId,
     rooms,
     menuItems,
     filteredOrders,
@@ -312,10 +252,6 @@ export function useRestaurant() {
     fetchData,
 
     // Menu handlers
-    handleSaveMenuItem,
-    handleEditMenuItem,
-    handleCancelEdit,
-    handleDeleteMenuItem,
     handleToggleAvailability,
   };
 }

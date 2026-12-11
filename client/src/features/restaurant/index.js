@@ -1,4 +1,5 @@
 export { useRestaurant, CATEGORIES } from './hooks/useRestaurant';
+export { useMenuMaster } from './hooks/useMenuMaster';
 export { default as RestaurantStats } from './components/RestaurantStats';
 export { default as TabSwitcher } from './components/TabSwitcher';
 export { default as NewOrderForm } from './components/NewOrderForm';

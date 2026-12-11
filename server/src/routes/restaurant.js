@@ -11,6 +11,7 @@ const {
   listMenu,
   createMenuItem,
   updateMenuItem,
+  updateMenuAvailability,
   deleteMenuItem,
 } = require('../controllers/restaurantController');
 
@@ -28,8 +29,9 @@ router.put('/orders/:id/payment-method', authorize('admin', 'manager', 'restaura
 
 // Menu routes
 router.get('/menu', listMenu);
-router.post('/menu', authorize('admin', 'manager', 'restaurant'), createMenuItem);
-router.put('/menu/:id', authorize('admin', 'manager', 'restaurant'), updateMenuItem);
-router.delete('/menu/:id', authorize('admin', 'manager', 'restaurant'), deleteMenuItem);
+router.post('/menu', authorize('admin'), createMenuItem);
+router.put('/menu/:id/availability', authorize('admin', 'manager', 'restaurant'), updateMenuAvailability);
+router.put('/menu/:id', authorize('admin'), updateMenuItem);
+router.delete('/menu/:id', authorize('admin'), deleteMenuItem);
 
 module.exports = router;
