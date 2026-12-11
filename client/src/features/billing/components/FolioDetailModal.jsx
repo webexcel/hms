@@ -144,7 +144,7 @@ export default function FolioDetailModal({
                 <button
                   className="btn btn-success"
                   onClick={() => {
-                    setPaymentData({ amount: String(Math.round(parseFloat(selectedBilling?.balance_due) || 0)), payment_method: 'cash', payment_type: 'payment', transaction_ref: '' });
+                    setPaymentData({ amount: String(Math.round(parseFloat(selectedBilling?.balance_due) || 0)), payment_method: 'upi', payment_type: 'payment', transaction_ref: '' });
                     setShowDetailModal(false);
                     setShowPaymentModal(true);
                   }}
@@ -158,7 +158,7 @@ export default function FolioDetailModal({
                   onClick={() => {
                     setPaymentData({
                       amount: String(Math.round(parseFloat(selectedBilling?.balance_due) || 0)),
-                      payment_method: 'cash', payment_type: 'payment', transaction_ref: '',
+                      payment_method: 'upi', payment_type: 'payment', transaction_ref: '',
                       _checkoutAfter: true,
                     });
                     setShowDetailModal(false);

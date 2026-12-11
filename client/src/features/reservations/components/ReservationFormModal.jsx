@@ -751,7 +751,7 @@ export default function ReservationFormModal({
                       {formData.collect_advance && Number(formData.advance_amount) > 0 && (
                         <>
                           <div className="summary-row" style={{ color: '#10b981' }}>
-                            <span className="label"><i className="bi bi-cash me-1"></i>Advance ({capitalize(formData.advance_method || 'cash')})</span>
+                            <span className="label"><i className="bi bi-cash me-1"></i>Advance ({capitalize(formData.advance_method || 'upi')})</span>
                             <span className="value">- {formatCurrency(Number(formData.advance_amount))}</span>
                           </div>
                           <div className="summary-row" style={{ fontWeight: 700 }}>
@@ -844,7 +844,7 @@ export default function ReservationFormModal({
                         />
                         <select
                           className="form-select form-select-sm"
-                          value={formData.advance_method || 'cash'}
+                          value={formData.advance_method || 'upi'}
                           onChange={(e) => handleFormChange('advance_method', e.target.value)}
                           style={{ borderRadius: 8, maxWidth: 130 }}
                         >

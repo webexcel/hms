@@ -65,7 +65,7 @@ export const initialFormData = {
   send_confirmation: true,
   collect_advance: true,
   advance_amount: '0',
-  advance_method: 'cash',
+  advance_method: 'upi',
 };
 
 export function getInitials(name) {
@@ -495,7 +495,7 @@ export default function useReservations() {
         booking_type: bookingType,
         ...(isHourly ? { expected_hours: expectedHours } : {}),
         ...(extraBeds > 0 && !isHourly ? { extra_beds: extraBeds } : {}),
-        ...(advanceAmount > 0 ? { advance_paid: advanceAmount, payment_mode: formData.advance_method || 'cash' } : {}),
+        ...(advanceAmount > 0 ? { advance_paid: advanceAmount, payment_mode: formData.advance_method || 'upi' } : {}),
       };
 
       if (editingId) {

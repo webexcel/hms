@@ -36,7 +36,7 @@ export default function useBilling() {
 
   // Payment modal state
   const [showPaymentModal, setShowPaymentModal] = useState(false);
-  const [paymentData, setPaymentData] = useState({ amount: '', payment_method: 'cash', transaction_ref: '' });
+  const [paymentData, setPaymentData] = useState({ amount: '', payment_method: 'upi', transaction_ref: '' });
   const [paymentSubmitting, setPaymentSubmitting] = useState(false);
   const [groupPaymentId, setGroupPaymentId] = useState(null);
   const [allUnpaidBillings, setAllUnpaidBillings] = useState([]);
@@ -45,7 +45,7 @@ export default function useBilling() {
   const [showAdvanceModal, setShowAdvanceModal] = useState(false);
   const [upcomingReservations, setUpcomingReservations] = useState([]);
   const [selectedReservation, setSelectedReservation] = useState(null);
-  const [advanceData, setAdvanceData] = useState({ amount: '', payment_method: 'cash', reference: '' });
+  const [advanceData, setAdvanceData] = useState({ amount: '', payment_method: 'upi', reference: '' });
   const [advanceSubmitting, setAdvanceSubmitting] = useState(false);
 
   // ─── Fetch functions ───
@@ -200,7 +200,7 @@ export default function useBilling() {
       }
 
       setShowPaymentModal(false);
-      setPaymentData({ amount: '', payment_method: 'cash', transaction_ref: '' });
+      setPaymentData({ amount: '', payment_method: 'upi', transaction_ref: '' });
       setGroupPaymentId(null);
 
       // Check if bill is now fully paid — close modal and redirect to front desk
@@ -236,7 +236,7 @@ export default function useBilling() {
       toast.success(`Advance of ${formatCurrency(Number(advanceData.amount))} collected for Room ${selectedReservation.room?.room_number || '-'}`);
       setShowAdvanceModal(false);
       setSelectedReservation(null);
-      setAdvanceData({ amount: '', payment_method: 'cash', reference: '' });
+      setAdvanceData({ amount: '', payment_method: 'upi', reference: '' });
       fetchBillings();
       fetchStats();
     } catch (err) {
@@ -287,7 +287,7 @@ export default function useBilling() {
   const openQuickPayment = () => {
     setSelectedBilling(null);
     setSelectedReservation(null);
-    setPaymentData({ amount: '', payment_method: 'cash', transaction_ref: '', _search: '', _dateFilter: '', _tab: 'billing' });
+    setPaymentData({ amount: '', payment_method: 'upi', transaction_ref: '', _search: '', _dateFilter: '', _tab: 'billing' });
     fetchAllUnpaid();
     fetchUpcomingReservations();
     setShowPaymentModal(true);
@@ -296,7 +296,7 @@ export default function useBilling() {
   const openRecordPaymentAction = () => {
     setSelectedBilling(null);
     setSelectedReservation(null);
-    setPaymentData({ amount: '', payment_method: 'cash', transaction_ref: '' });
+    setPaymentData({ amount: '', payment_method: 'upi', transaction_ref: '' });
     fetchAllUnpaid();
     fetchUpcomingReservations();
     setShowPaymentModal(true);

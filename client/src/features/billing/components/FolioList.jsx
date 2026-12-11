@@ -238,7 +238,7 @@ function FolioRow({
             onClick={() => {
               setSelectedBilling(billing);
               setGroupPaymentId(null);
-              setPaymentData({ amount: String(Math.round(parseFloat(billing.balance_due) || 0)), payment_method: 'cash', payment_type: 'payment', transaction_ref: '' });
+              setPaymentData({ amount: String(Math.round(parseFloat(billing.balance_due) || 0)), payment_method: 'upi', payment_type: 'payment', transaction_ref: '' });
               setShowPaymentModal(true);
             }}>
             <i className="bi bi-credit-card"></i>
@@ -353,7 +353,7 @@ function GroupRow({
               onClick={() => {
                 setSelectedBilling(firstBilling);
                 setGroupPaymentId(entry.groupId);
-                setPaymentData({ amount: String(Math.round(groupBalance)), payment_method: 'cash', transaction_ref: '' });
+                setPaymentData({ amount: String(Math.round(groupBalance)), payment_method: 'upi', transaction_ref: '' });
                 setShowPaymentModal(true);
               }}>
               <i className="bi bi-credit-card me-1"></i>Pay
