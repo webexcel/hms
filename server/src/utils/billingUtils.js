@@ -60,8 +60,10 @@ const recalculateBillingTotals = async (billing, BillingItem, options = {}) => {
 
   const cgst = Math.round(totalGst / 2 * 100) / 100;
   const sgst = Math.round(totalGst / 2 * 100) / 100;
-  // Grand total rounded to whole rupee (ceil) for cash-friendly amounts
-  const grandTotal = Math.ceil(subtotal - discount + cgst + sgst);
+  // Grand total rounded UP to whole rupee for cash-friendly amounts — but ignore up to 10 paise of
+  // rounding noise (GST-exclusive tariffs like 2100/1.05 = 2000.00 leave ₹x.01 behind, which would
+  // otherwise bill ₹1 more than the round figure shown at booking).
+  const grandTotal = Math.ceil(Math.round((subtotal - discount + cgst + sgst) * 100) / 100 - 0.10);
   const paidAmount = parseFloat(billing.paid_amount) || 0;
   const balanceDue = Math.round((grandTotal - paidAmount) * 100) / 100;
 
