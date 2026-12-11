@@ -230,6 +230,15 @@ export default function useFrontDesk() {
     });
   };
 
+  // OM discount on the overall price (incl. GST). `base` = total after any meal discount.
+  // Returns the rupee amount off, capped to the total. Short-stay bookings get no OM discount.
+  const calcOmDiscount = (base) => {
+    if (!bookingDiscount || !bookingDiscountValue || Number(bookingDiscountValue) <= 0 || base <= 0) return 0;
+    const v = Number(bookingDiscountValue);
+    const amt = bookingDiscountType === 'percentage' ? base * (Math.min(100, v) / 100) : v;
+    return Math.min(Math.round(amt), Math.floor(base)); // whole rupees
+  };
+
   const createReservationData = () => {
     const isHourly = bookingType === 'hourly';
     const baseRate = Number(bookingForm.rate_per_night) || selectedRoom.base_rate;
@@ -269,22 +278,28 @@ export default function useFrontDesk() {
         const reasons = [];
         if (!includeBreakfast) { mealDiscount += mealRates.breakfast_rate * adults * nights; reasons.push('No Breakfast'); }
         if (!includeDinner) { mealDiscount += mealRates.dinner_rate * adults * nights; reasons.push('No Dinner'); }
-        // Add OM discount on top if set
+        // OM discount on the overall price. The server applies discounts BEFORE GST,
+        // so convert the incl.-GST rupee amount to its pre-GST equivalent.
         let omDiscount = 0;
         if (bookingDiscount && bookingDiscountValue && Number(bookingDiscountValue) > 0) {
-          // Get misc total to cap
+          const isGroup = isGroupBooking && selectedGroupRooms.length > 1;
+          const roomRates = isGroup
+            ? selectedGroupRooms.map(r => parseFloat(r.base_rate) || 0)
+            : [Number(bookingForm.rate_per_night) || parseFloat(selectedRoom?.base_rate) || 0];
           let miscPerNight = 0;
-          if (selectedRoom) {
+          if (!isGroup && selectedRoom) {
             if (adults === 1) miscPerNight = parseFloat(selectedRoom.single_misc) || 0;
             else if (adults === 2) miscPerNight = parseFloat(selectedRoom.double_misc) || 0;
             else if (adults >= 3) miscPerNight = parseFloat(selectedRoom.triple_misc) || 0;
           }
-          const miscMax = miscPerNight * nights;
-          if (bookingDiscountType === 'percentage') {
-            omDiscount = Math.round((miscMax - mealDiscount) * (Number(bookingDiscountValue) / 100) * 100) / 100;
-          } else {
-            omDiscount = Number(bookingDiscountValue);
-          }
+          const extraBedPre = (!isGroup && extraBeds > 0) ? nights * extraBeds * (parseFloat(selectedRoom?.extra_bed_charge) || 0) : 0;
+          const noGst = miscPerNight * nights + getMealSurcharge(adults) * nights * roomRates.length;
+          const pre = roomRates.reduce((s, r) => s + nights * r, 0) + extraBedPre + noGst;
+          const incl = roomRates.reduce((s, r) => s + nights * gstInclusiveRate(r), 0)
+            + (extraBedPre > 0 ? nights * extraBeds * gstInclusiveRate(parseFloat(selectedRoom?.extra_bed_charge) || 0) : 0) + noGst;
+          const omIncl = calcOmDiscount(Math.max(0, incl - mealDiscount));
+          // Round UP to the paisa so the server's bill lands exactly on the round figure shown
+          omDiscount = incl > 0 ? Math.ceil(omIncl * (pre / incl) * 100 - 1e-9) / 100 : 0;
           if (omDiscount > 0) reasons.push(bookingDiscountReason || 'OM Discount');
         }
         const totalDiscount = mealDiscount + Math.max(0, omDiscount);
@@ -847,7 +862,7 @@ export default function useFrontDesk() {
     resetBookingForm, resetCheckInForm, resetCheckOutForm,
     toggleGroupRoom, createReservationData,
     // Utility functions
-    gstInclusiveRate, getMealSurcharge, getHourlyTotal, getHourlyRate,
+    gstInclusiveRate, getMealSurcharge, getHourlyTotal, getHourlyRate, calcOmDiscount,
     // API helpers (for components that need direct API access)
     get, put, post,
   };

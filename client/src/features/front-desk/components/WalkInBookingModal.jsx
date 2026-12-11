@@ -37,7 +37,7 @@ export default function WalkInBookingModal({
   bookingDiscount, setBookingDiscount, bookingDiscountType, setBookingDiscountType,
   bookingDiscountValue, setBookingDiscountValue, bookingDiscountReason, setBookingDiscountReason,
   bookingSubmitting, handleCreateBooking,
-  getHourlyTotal, getHourlyRate, availableRoomsForGroup, toggleGroupRoom,
+  getHourlyTotal, getHourlyRate, availableRoomsForGroup, toggleGroupRoom, calcOmDiscount,
 }) {
   const isHourly = bookingType === 'hourly';
   const accentColor = isHourly ? P.hourly : P.teal;
@@ -487,7 +487,6 @@ export default function WalkInBookingModal({
               const bfDiscount = !includeBreakfast ? mealRates.breakfast_rate * adults * nights : 0;
               const dnDiscount = !includeDinner ? mealRates.dinner_rate * adults * nights : 0;
               const mealDiscount = bfDiscount + dnDiscount;
-              const remainingMisc = Math.max(0, miscMax - mealDiscount);
               return (
             <>
             {/* Meals Included */}
@@ -541,15 +540,15 @@ export default function WalkInBookingModal({
                 <div className="form-check form-switch mb-0">
                   <input className="form-check-input" type="checkbox" checked={bookingDiscount}
                     onChange={e => setBookingDiscount(e.target.checked)} style={{ cursor: 'pointer' }}
-                    disabled={remainingMisc <= 0 && bookingType !== 'hourly'} />
+                    disabled={bookingType === 'hourly'} />
                 </div>
               </div>
-              {remainingMisc <= 0 && bookingType !== 'hourly' && (
+              {bookingType === 'hourly' && (
                 <div style={{ fontSize: 10, color: P.danger, marginTop: 4 }}>
-                  <i className="bi bi-info-circle me-1"></i>{miscMax <= 0 ? 'No misc charges' : 'Fully discounted by meals'} — OM discount not available
+                  <i className="bi bi-info-circle me-1"></i>OM discount not available for short-stay bookings
                 </div>
               )}
-              {bookingDiscount && remainingMisc > 0 && (
+              {bookingDiscount && bookingType !== 'hourly' && (
                 <div style={{ marginTop: 10 }}>
                   <div className="row g-2">
                     <div className="col-6">
@@ -562,10 +561,10 @@ export default function WalkInBookingModal({
                     </div>
                     <div className="col-6">
                       <input type="number" className="form-control form-control-sm" min="0"
-                        max={bookingDiscountType === 'percentage' ? 100 : remainingMisc}
+                        max={bookingDiscountType === 'percentage' ? 100 : undefined}
                         value={bookingDiscountValue}
                         onChange={e => setBookingDiscountValue(e.target.value)}
-                        placeholder={bookingDiscountType === 'percentage' ? 'Max 100%' : `Max ${remainingMisc}`}
+                        placeholder={bookingDiscountType === 'percentage' ? 'Max 100%' : 'Amount ₹'}
                         style={{ ...sInput, fontSize: 11, color: P.danger, fontWeight: 700 }} />
                     </div>
                     <div className="col-12">
@@ -583,7 +582,7 @@ export default function WalkInBookingModal({
                     </div>
                   </div>
                   <div style={{ fontSize: 10, color: '#7c3aed', marginTop: 6 }}>
-                    <i className="bi bi-info-circle me-1"></i>Max: ₹{remainingMisc} (Misc remaining after meal discount)
+                    <i className="bi bi-info-circle me-1"></i>Discount on overall price (incl. GST)
                   </div>
                 </div>
               )}
@@ -613,8 +612,7 @@ export default function WalkInBookingModal({
                   });
                   const totalMeal = mealPerNight * nights * selectedGroupRooms.length;
                   const subtotalWithMeal = groupTotal + totalMeal;
-                  const discountAmt = bookingDiscount && bookingDiscountValue
-                    ? (bookingDiscountType === 'percentage' ? subtotalWithMeal * (Number(bookingDiscountValue) / 100) : Number(bookingDiscountValue)) : 0;
+                  const discountAmt = isHourly ? 0 : calcOmDiscount(subtotalWithMeal);
                   const total = Math.max(0, subtotalWithMeal - discountAmt);
                   const advance = Number(bookingForm.advance_amount) || 0;
                   const commission = Number(bookingForm.commission) || 0;
@@ -662,11 +660,10 @@ export default function WalkInBookingModal({
                 let mealDiscAmt = 0;
                 if (!includeBreakfast) mealDiscAmt += mealRates.breakfast_rate * adl * nights;
                 if (!includeDinner) mealDiscAmt += mealRates.dinner_rate * adl * nights;
-                let omDiscAmt = bookingDiscount && bookingDiscountValue
-                  ? (bookingDiscountType === 'percentage' ? (miscCap - mealDiscAmt) * (Number(bookingDiscountValue) / 100) : Number(bookingDiscountValue)) : 0;
-                if (omDiscAmt < 0) omDiscAmt = 0;
-                let discountAmt = mealDiscAmt + omDiscAmt;
-                if (discountAmt > miscCap) discountAmt = miscCap;
+                // Meal discount stays limited to misc; OM discount is on the overall price
+                if (mealDiscAmt > miscCap) mealDiscAmt = miscCap;
+                const omDiscAmt = calcOmDiscount(Math.max(0, subtotalWithMeal - mealDiscAmt));
+                const discountAmt = mealDiscAmt + omDiscAmt;
                 const total = Math.max(0, subtotalWithMeal - discountAmt);
                 const advance = Number(bookingForm.advance_amount) || 0;
                 const commission = Number(bookingForm.commission) || 0;

@@ -433,15 +433,17 @@ export default function useReservations() {
   }
   const totalMiscCalc = miscPerNightCalc * nights;
   const grandTotalWithExtras = grandTotalBeforeDiscount + extraBedTotalCalc + totalMiscCalc;
-  // OM Discount calculation — capped to misc total
+  // OM Discount — on the overall price (room incl. GST + extra bed + misc), capped to that total.
+  // Not offered for short-stay (hourly) bookings: their price is computed server-side from hours.
+  const omDiscountBase = isHourlyBooking ? 0 : grandTotalWithExtras;
   let omDiscountAmount = 0;
-  if (omDiscount && omDiscountValue && Number(omDiscountValue) > 0 && totalMiscCalc > 0) {
+  if (omDiscount && omDiscountValue && Number(omDiscountValue) > 0 && omDiscountBase > 0) {
     if (omDiscountType === 'percentage') {
-      omDiscountAmount = Math.round(totalMiscCalc * (Number(omDiscountValue) / 100) * 100) / 100;
+      omDiscountAmount = Math.round(omDiscountBase * (Math.min(100, Number(omDiscountValue)) / 100));
     } else {
-      omDiscountAmount = Math.round(Number(omDiscountValue) * 100) / 100;
+      omDiscountAmount = Math.round(Number(omDiscountValue));
     }
-    if (omDiscountAmount > totalMiscCalc) omDiscountAmount = totalMiscCalc;
+    if (omDiscountAmount > omDiscountBase) omDiscountAmount = omDiscountBase;
   }
   const grandTotal = grandTotalWithExtras - omDiscountAmount;
 
@@ -467,13 +469,13 @@ export default function useReservations() {
       const specialReqs = [formData.special_requests, discountNote].filter(Boolean).join(' | ');
 
       // Compute effective rate after discount
+      // The discount (incl. GST, on the overall price) is taken off the room rate:
+      // spread per night and converted to the GST-exclusive tariff the server stores.
       let effectiveRate = parseFloat(formData.rate_per_night) || 0;
-      if (omDiscount && omDiscountValue && Number(omDiscountValue) > 0) {
-        if (omDiscountType === 'percentage') {
-          effectiveRate = effectiveRate * (1 - Number(omDiscountValue) / 100);
-        } else {
-          effectiveRate = Math.max(0, effectiveRate - (Number(omDiscountValue) / (nights || 1)));
-        }
+      if (omDiscountAmount > 0 && nights > 0) {
+        // Round the reduction UP to the paisa so the billed total lands on the round figure shown
+        const perNightExcl = Math.ceil((omDiscountAmount / nights / 1.05) * 100 - 1e-9) / 100;
+        effectiveRate = Math.max(0, effectiveRate - perNightExcl);
         effectiveRate = Math.round(effectiveRate * 100) / 100;
       }
 
@@ -508,12 +510,13 @@ export default function useReservations() {
             let rate = isHourly
               ? (parseFloat(r.hourly_rate) || Math.round((r.rate || 0) * 0.35))
               : r.rate;
-            if (omDiscount && omDiscountValue && Number(omDiscountValue) > 0) {
+            if (!isHourly && omDiscount && omDiscountValue && Number(omDiscountValue) > 0) {
               if (omDiscountType === 'percentage') {
-                rate = rate * (1 - Number(omDiscountValue) / 100);
+                rate = rate * (1 - Math.min(100, Number(omDiscountValue)) / 100);
               } else {
-                // Flat: split equally across all rooms
-                rate = Math.max(0, rate - (Number(omDiscountValue) / selectedGroupRooms.length));
+                // Flat ₹ (incl. GST) off the whole group: split across rooms and nights, then remove GST
+                const perRoomNight = Math.round(Number(omDiscountValue)) / selectedGroupRooms.length / (nights || 1);
+                rate = Math.max(0, rate - Math.ceil((perRoomNight / 1.05) * 100 - 1e-9) / 100);
               }
             }
             return {
@@ -761,7 +764,7 @@ export default function useReservations() {
     isHourlyBooking, nights, baseRate, rateInclGst,
     hourlyTotalCalc, grandTotalBeforeDiscount,
     extraBedTotalCalc, totalMiscCalc, grandTotalWithExtras,
-    omDiscountAmount, grandTotal,
+    omDiscountAmount, omDiscountBase, grandTotal,
     getHourlyTotal,
 
     // Actions

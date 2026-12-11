@@ -107,7 +107,7 @@ export default function ReservationFormModal({
   omDiscountValue, setOmDiscountValue, omDiscountReason, setOmDiscountReason,
   isHourlyBooking, nights, baseRate, rateInclGst,
   hourlyTotalCalc, grandTotalBeforeDiscount, extraBedTotalCalc, totalMiscCalc,
-  grandTotalWithExtras, omDiscountAmount, grandTotal,
+  grandTotalWithExtras, omDiscountAmount, omDiscountBase, grandTotal,
   getHourlyTotal, roomTypes, rooms,
   setFormData,
 }) {
@@ -632,8 +632,9 @@ export default function ReservationFormModal({
                         let groupDiscountAmt = 0;
                         if (omDiscount && omDiscountValue && Number(omDiscountValue) > 0) {
                           groupDiscountAmt = omDiscountType === 'percentage'
-                            ? Math.round(groupGrandTotal * (Number(omDiscountValue) / 100) * 100) / 100
-                            : Math.round(Number(omDiscountValue) * 100) / 100;
+                            ? Math.round(groupGrandTotal * (Number(omDiscountValue) / 100))
+                            : Math.round(Number(omDiscountValue));
+                          groupDiscountAmt = Math.min(groupDiscountAmt, groupGrandTotal);
                         }
                         return (
                           <>
@@ -773,14 +774,14 @@ export default function ReservationFormModal({
                     <input className="form-check-input" type="checkbox" checked={omDiscount}
                       onChange={(e) => { setOmDiscount(e.target.checked); if (!e.target.checked) { setOmDiscountValue(''); setOmDiscountReason(''); } }}
                       style={{ width: 18, height: 18, cursor: 'pointer' }}
-                      disabled={totalMiscCalc <= 0 && !isHourlyBooking} />
+                      disabled={isHourlyBooking || (!isGroupBooking && omDiscountBase <= 0)} />
                   </label>
-                  {totalMiscCalc <= 0 && !isHourlyBooking && (
+                  {isHourlyBooking && (
                     <div style={{ fontSize: 10, color: '#dc2626', marginTop: 4 }}>
-                      <i className="bi bi-info-circle me-1"></i>No misc charges — discount not available
+                      <i className="bi bi-info-circle me-1"></i>OM discount not available for short-stay bookings
                     </div>
                   )}
-                  {omDiscount && totalMiscCalc > 0 && (
+                  {omDiscount && !isHourlyBooking && (isGroupBooking || omDiscountBase > 0) && (
                     <div style={{ marginTop: 8 }}>
                       <div className="d-flex gap-2 mb-2">
                         <select className="form-select form-select-sm" value={omDiscountType}
@@ -790,8 +791,8 @@ export default function ReservationFormModal({
                           <option value="flat">₹ Flat</option>
                         </select>
                         <input type="number" className="form-control form-control-sm"
-                          placeholder={omDiscountType === 'percentage' ? 'Max 100%' : `Max ${totalMiscCalc}`}
-                          min="0" max={omDiscountType === 'percentage' ? 100 : totalMiscCalc}
+                          placeholder={omDiscountType === 'percentage' ? 'Max 100%' : (isGroupBooking ? 'Amount' : `Max ${Math.round(omDiscountBase)}`)}
+                          min="0" max={omDiscountType === 'percentage' ? 100 : (isGroupBooking ? undefined : omDiscountBase)}
                           value={omDiscountValue} onChange={(e) => setOmDiscountValue(e.target.value)}
                           style={{ borderRadius: 6, fontSize: 12 }} />
                       </div>
@@ -799,7 +800,7 @@ export default function ReservationFormModal({
                         value={omDiscountReason} onChange={(e) => setOmDiscountReason(e.target.value)}
                         style={{ borderRadius: 6, fontSize: 12 }} />
                       <div style={{ fontSize: 10, color: '#7c3aed', marginTop: 6 }}>
-                        <i className="bi bi-info-circle me-1"></i>Max discount: {formatCurrency(totalMiscCalc)} (Misc charges only)
+                        <i className="bi bi-info-circle me-1"></i>Discount on overall price{!isGroupBooking && ` (max ${formatCurrency(omDiscountBase)})`}
                       </div>
                     </div>
                   )}
