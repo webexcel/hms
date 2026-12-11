@@ -80,6 +80,18 @@ const getFormatB = async (req, res, next) => {
     });
     const totalBank = Math.round(bankWithdrawals.reduce((s, b) => s + (parseFloat(b.amount) || 0), 0) * 100) / 100;
 
+    // Cash deposited back into bank since last report (money out)
+    const { BankDeposit } = req.db;
+    const bankDeposits = await BankDeposit.findAll({
+      where: {
+        deposit_date: reportDate,
+        created_at: { [Op.between]: [dayStart, dayEnd] },
+      },
+      order: [['created_at', 'ASC']],
+      raw: true,
+    });
+    const totalBankDeposit = Math.round(bankDeposits.reduce((s, b) => s + (parseFloat(b.amount) || 0), 0) * 100) / 100;
+
     // Get expenses for today since last report
     const expenses = await ExpenseEntry.findAll({
       where: {
@@ -99,6 +111,8 @@ const getFormatB = async (req, res, next) => {
       total_gpay: totalGpay,
       bank_withdrawals: bankWithdrawals,
       total_bank: totalBank,
+      bank_deposits: bankDeposits,
+      total_bank_deposit: totalBankDeposit,
       expenses,
       total_expenses: totalExpenses,
       last_report_number: lastReport?.report_number || null,
@@ -114,7 +128,7 @@ const getFormatB = async (req, res, next) => {
 const saveFormatB = async (req, res, next) => {
   try {
     const { ExpenseReport, ShiftHandover } = req.db;
-    const { report_date, opening_balance, cash_from_fo, cash_from_bank, cash_from_gpay, total_expenses, closing_balance, notes } = req.body;
+    const { report_date, opening_balance, cash_from_fo, cash_from_bank, cash_from_gpay, cash_to_bank, total_expenses, closing_balance, notes } = req.body;
 
     const reportDt = report_date || dayjs().format('YYYY-MM-DD');
 
@@ -155,7 +169,7 @@ const saveFormatB = async (req, res, next) => {
     const reportNumber = `FB-${String(nextNum).padStart(4, '0')}`;
 
     const totalIn = (parseFloat(opening_balance) || 0) + (parseFloat(cash_from_fo) || 0) + (parseFloat(cash_from_bank) || 0) + (parseFloat(cash_from_gpay) || 0);
-    const closing = totalIn - (parseFloat(total_expenses) || 0);
+    const closing = totalIn - (parseFloat(total_expenses) || 0) - (parseFloat(cash_to_bank) || 0);
 
     const record = await ExpenseReport.create({
       report_number: reportNumber,
@@ -164,6 +178,7 @@ const saveFormatB = async (req, res, next) => {
       cash_from_fo: parseFloat(cash_from_fo) || 0,
       cash_from_bank: parseFloat(cash_from_bank) || 0,
       cash_from_gpay: parseFloat(cash_from_gpay) || 0,
+      cash_to_bank: parseFloat(cash_to_bank) || 0,
       total_in: Math.round(totalIn * 100) / 100,
       total_expenses: parseFloat(total_expenses) || 0,
       closing_balance: Math.round(closing * 100) / 100,
@@ -295,6 +310,37 @@ const deleteBankWithdrawal = async (req, res, next) => {
   }
 };
 
+// POST /bank-deposit — HR cash deposited back into bank (money out)
+const createBankDeposit = async (req, res, next) => {
+  try {
+    const { BankDeposit } = req.db;
+    const { amount, notes, deposit_date } = req.body;
+    if (!amount || parseFloat(amount) <= 0) return res.status(400).json({ message: 'Amount required' });
+    const record = await BankDeposit.create({
+      amount: parseFloat(amount),
+      notes: notes || null,
+      deposit_date: deposit_date || dayjs().format('YYYY-MM-DD'),
+      created_by: req.user?.id || null,
+    });
+    res.status(201).json(record);
+  } catch (error) {
+    next(error);
+  }
+};
+
+// DELETE /bank-deposit/:id
+const deleteBankDeposit = async (req, res, next) => {
+  try {
+    const { BankDeposit } = req.db;
+    const record = await BankDeposit.findByPk(req.params.id);
+    if (!record) return res.status(404).json({ message: 'Not found' });
+    await record.destroy();
+    res.json({ message: 'Deleted' });
+  } catch (error) {
+    next(error);
+  }
+};
+
 // GET /hr-cash-ledger — HR cash ledger with running balance
 const getHrCashLedger = async (req, res, next) => {
   try {
@@ -354,7 +400,24 @@ const getHrCashLedger = async (req, res, next) => {
       });
     }
 
-    // 4. Expense entries (money out)
+    // 4. Cash deposited to bank (money out)
+    const { BankDeposit } = req.db;
+    const bankDeposits = await BankDeposit.findAll({
+      where: { created_at: { [Op.between]: [fromDate, toDate] } },
+      raw: true,
+    });
+    for (const b of bankDeposits) {
+      entries.push({
+        time: b.created_at || b.createdAt,
+        type: 'OUT',
+        category: 'Deposited to Bank',
+        mode: 'bank',
+        reference: `BD-${b.id}`,
+        amount: parseFloat(b.amount) || 0,
+      });
+    }
+
+    // 5. Expense entries (money out)
     const expenses = await ExpenseEntry.findAll({
       where: { created_at: { [Op.between]: [fromDate, toDate] } },
       raw: true,
@@ -424,5 +487,7 @@ module.exports = {
   deleteGpayTransfer,
   createBankWithdrawal,
   deleteBankWithdrawal,
+  createBankDeposit,
+  deleteBankDeposit,
   getHrCashLedger,
 };

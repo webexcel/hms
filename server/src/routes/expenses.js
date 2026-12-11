@@ -15,5 +15,7 @@ router.post('/gpay', expenseController.createGpayTransfer);
 router.delete('/gpay/:id', expenseController.deleteGpayTransfer);
 router.post('/bank', expenseController.createBankWithdrawal);
 router.delete('/bank/:id', expenseController.deleteBankWithdrawal);
+router.post('/bank-deposit', expenseController.createBankDeposit);
+router.delete('/bank-deposit/:id', expenseController.deleteBankDeposit);
 
 module.exports = router;

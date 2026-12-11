@@ -28,6 +28,9 @@ export default function FormatBReportPage() {
   const [showBankForm, setShowBankForm] = useState(false);
   const [bankAmount, setBankAmount] = useState('');
   const [bankSubmitting, setBankSubmitting] = useState(false);
+  const [showDepositForm, setShowDepositForm] = useState(false);
+  const [depositAmount, setDepositAmount] = useState('');
+  const [depositSubmitting, setDepositSubmitting] = useState(false);
 
   const [showExpenseForm, setShowExpenseForm] = useState(false);
   const [expenseForm, setExpenseForm] = useState({ category: 'Vegetables', description: '', amount: '', paid_to: '', bill_reference: '' });
@@ -77,7 +80,8 @@ export default function FormatBReportPage() {
   const fromGpay = num(report?.total_gpay);
   const totalIn = Math.round((opening + fromFo + fromBank + fromGpay) * 100) / 100;
   const totalExpenses = num(report?.total_expenses);
-  const closing = Math.round((totalIn - totalExpenses) * 100) / 100;
+  const toBank = num(report?.total_bank_deposit);
+  const closing = Math.round((totalIn - totalExpenses - toBank) * 100) / 100;
 
   const handleAddBank = async () => {
     if (!bankAmount) return;
@@ -98,6 +102,34 @@ export default function FormatBReportPage() {
     if (!window.confirm('Delete this bank withdrawal?')) return;
     try {
       await api.del(`/expenses/bank/${id}`);
+      fetchReport();
+    } catch (err) {
+      alert('Failed to delete');
+    }
+  };
+
+  const handleAddDeposit = async () => {
+    if (!depositAmount) return;
+    if (num(depositAmount) > closing) {
+      if (!window.confirm(`Deposit ${formatCurrency(num(depositAmount))} is more than cash in hand (${formatCurrency(closing)}). Continue?`)) return;
+    }
+    try {
+      setDepositSubmitting(true);
+      await api.post('/expenses/bank-deposit', { amount: depositAmount, deposit_date: date });
+      setDepositAmount('');
+      setShowDepositForm(false);
+      fetchReport();
+    } catch (err) {
+      alert(err.response?.data?.message || 'Failed');
+    } finally {
+      setDepositSubmitting(false);
+    }
+  };
+
+  const handleDeleteDeposit = async (id) => {
+    if (!window.confirm('Delete this bank deposit?')) return;
+    try {
+      await api.del(`/expenses/bank-deposit/${id}`);
       fetchReport();
     } catch (err) {
       alert('Failed to delete');
@@ -166,6 +198,7 @@ export default function FormatBReportPage() {
         cash_from_fo: fromFo,
         cash_from_bank: fromBank,
         cash_from_gpay: fromGpay,
+        cash_to_bank: toBank,
         total_expenses: totalExpenses,
         closing_balance: closing,
         notes,
@@ -434,6 +467,54 @@ export default function FormatBReportPage() {
                   </tr>
                 </tbody>
               </table>
+
+              {/* Cash deposited back into bank */}
+              <table className="fb-table" style={{ marginTop: 12 }}>
+                <tbody>
+                  <tr>
+                    <td style={{ fontWeight: 600 }}>
+                      Deposited to Bank
+                      <button type="button" className="d-print-none" style={{ marginLeft: 8, background: 'none', border: '1px solid #d1d5db', borderRadius: 4, fontSize: 10, padding: '1px 6px', cursor: 'pointer', color: '#2563eb' }}
+                        onClick={() => setShowDepositForm(!showDepositForm)}>
+                        <i className="bi bi-plus"></i> Add
+                      </button>
+                    </td>
+                    <td style={{ width: 140, textAlign: 'right', paddingRight: 12, fontWeight: 600 }}>
+                      {formatCurrency(toBank)}
+                    </td>
+                  </tr>
+                  {report?.bank_deposits?.map((b, i) => (
+                    <tr key={`dep-${b.id}`} style={{ fontSize: 11, color: '#64748b' }}>
+                      <td style={{ paddingLeft: 20 }}>
+                        → Deposit #{i + 1}
+                        <button className="d-print-none" style={{ marginLeft: 6, background: 'none', border: 'none', color: '#dc2626', cursor: 'pointer', fontSize: 10 }}
+                          onClick={() => handleDeleteDeposit(b.id)}>
+                          <i className="bi bi-x"></i>
+                        </button>
+                      </td>
+                      <td style={{ textAlign: 'right', paddingRight: 12 }}>{formatCurrency(parseFloat(b.amount))}</td>
+                    </tr>
+                  ))}
+                  {showDepositForm && (
+                    <tr className="d-print-none">
+                      <td colSpan={2} style={{ padding: '8px 10px' }}>
+                        <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                          <input type="number" placeholder="Amount deposited to bank" style={{ flex: 1, padding: '4px 8px', borderRadius: 4, border: '1px solid #d1d5db', fontSize: 12 }}
+                            value={depositAmount} onChange={e => setDepositAmount(e.target.value)} autoFocus />
+                          <button style={{ background: '#2563eb', color: '#fff', border: 'none', borderRadius: 4, padding: '4px 14px', fontSize: 11, cursor: 'pointer' }}
+                            onClick={handleAddDeposit} disabled={depositSubmitting}>
+                            {depositSubmitting ? '...' : 'Save'}
+                          </button>
+                          <button style={{ background: 'none', border: 'none', color: '#94a3b8', cursor: 'pointer', fontSize: 14 }}
+                            onClick={() => setShowDepositForm(false)}>
+                            <i className="bi bi-x"></i>
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
             </div>
           </div>
         </div>
@@ -446,7 +527,7 @@ export default function FormatBReportPage() {
               {formatCurrency(closing)}
             </div>
             <div className="fb-closing-formula">
-              Total In ({formatCurrency(totalIn)}) − Expenses ({formatCurrency(totalExpenses)}) = {formatCurrency(closing)}
+              Total In ({formatCurrency(totalIn)}) − Expenses ({formatCurrency(totalExpenses)}){toBank > 0 ? ` − Deposited to Bank (${formatCurrency(toBank)})` : ''} = {formatCurrency(closing)}
             </div>
           </div>
         </div>
@@ -500,6 +581,7 @@ export default function FormatBReportPage() {
               const gp = parseFloat(viewingReport.cash_from_gpay) || 0;
               const tIn = parseFloat(viewingReport.total_in) || 0;
               const exp = parseFloat(viewingReport.total_expenses) || 0;
+              const dep = parseFloat(viewingReport.cash_to_bank) || 0;
               const cl = parseFloat(viewingReport.closing_balance) || 0;
               return (
                 <div style={{ marginTop: 16 }}>
@@ -514,6 +596,9 @@ export default function FormatBReportPage() {
                       <tr><td style={{ fontWeight: 600 }}>From GPay</td><td style={{ textAlign: 'right', paddingRight: 12, fontWeight: 600 }}>{formatCurrency(gp)}</td></tr>
                       <tr style={{ background: '#ecfdf5' }}><td style={{ fontWeight: 700 }}>Total In</td><td style={{ textAlign: 'right', paddingRight: 12, fontWeight: 700 }}>{formatCurrency(tIn)}</td></tr>
                       <tr style={{ background: '#fef2f2' }}><td style={{ fontWeight: 700 }}>Total Expenses</td><td style={{ textAlign: 'right', paddingRight: 12, fontWeight: 700, color: '#dc2626' }}>− {formatCurrency(exp)}</td></tr>
+                      {dep > 0 && (
+                        <tr style={{ background: '#fef2f2' }}><td style={{ fontWeight: 700 }}>Deposited to Bank</td><td style={{ textAlign: 'right', paddingRight: 12, fontWeight: 700, color: '#dc2626' }}>− {formatCurrency(dep)}</td></tr>
+                      )}
                     </tbody>
                   </table>
                   <div style={{ textAlign: 'center', padding: 20, background: '#f9fafb', border: '2px solid #e5e7eb', borderRadius: 12, marginTop: 16 }}>

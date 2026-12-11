@@ -1298,6 +1298,7 @@ function defineTenantModels(sequelize) {
     cash_from_fo: { type: DataTypes.DECIMAL(12, 2), defaultValue: 0 },
     cash_from_bank: { type: DataTypes.DECIMAL(12, 2), defaultValue: 0 },
     cash_from_gpay: { type: DataTypes.DECIMAL(12, 2), defaultValue: 0 },
+    cash_to_bank: { type: DataTypes.DECIMAL(12, 2), defaultValue: 0 },
     total_in: { type: DataTypes.DECIMAL(12, 2), defaultValue: 0 },
     total_expenses: { type: DataTypes.DECIMAL(12, 2), defaultValue: 0 },
     closing_balance: { type: DataTypes.DECIMAL(12, 2), defaultValue: 0 },
@@ -1320,6 +1321,17 @@ function defineTenantModels(sequelize) {
     created_by: { type: DataTypes.INTEGER, allowNull: true },
   }, {
     tableName: 'bank_withdrawals',
+  });
+
+  // ─── BankDeposit (HR cash deposited back into bank — money out of Format B) ───
+  const BankDeposit = sequelize.define('BankDeposit', {
+    id: { type: DataTypes.INTEGER, primaryKey: true, autoIncrement: true },
+    amount: { type: DataTypes.DECIMAL(12, 2), allowNull: false },
+    notes: { type: DataTypes.STRING(255), allowNull: true },
+    deposit_date: { type: DataTypes.DATEONLY, allowNull: false },
+    created_by: { type: DataTypes.INTEGER, allowNull: true },
+  }, {
+    tableName: 'bank_deposits',
   });
 
   // ─── GpayTransfer ──────────────────────────────────────────────────
@@ -2156,6 +2168,7 @@ function defineTenantModels(sequelize) {
     ExpenseEntry,
     GpayTransfer,
     BankWithdrawal,
+    BankDeposit,
     CheckoutHistory,
     HotelSetting,
     AuditLog,
