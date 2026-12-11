@@ -50,7 +50,7 @@ export const initialFormData = {
   room_id: '',
   room_type: '',
   check_in: dayjs().format('YYYY-MM-DD'),
-  check_out: dayjs().add(2, 'day').format('YYYY-MM-DD'),
+  check_out: dayjs().add(1, 'day').format('YYYY-MM-DD'),
   guests_count: '2_adults',
   adults: 2,
   children: 0,
@@ -316,7 +316,7 @@ export default function useReservations() {
     // Calendar passes a dayjs object; the "New Reservation" button passes nothing (→ today)
     const validDate = (typeof date === 'string' || date instanceof Date || dayjs.isDayjs(date)) && dayjs(date).isValid() ? date : null;
     const checkIn = validDate ? dayjs(validDate).format('YYYY-MM-DD') : dayjs().format('YYYY-MM-DD');
-    const checkOut = dayjs(checkIn).add(2, 'day').format('YYYY-MM-DD');
+    const checkOut = dayjs(checkIn).add(1, 'day').format('YYYY-MM-DD');
     setFormData({ ...initialFormData, check_in: checkIn, check_out: checkOut });
     setEditingId(null);
     setSelectedRoomType('');
