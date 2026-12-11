@@ -90,13 +90,10 @@ export default function useSettings() {
   // Users
   const [users, setUsers] = useState([]);
   const [showUserModal, setShowUserModal] = useState(false);
-  const [userForm, setUserForm] = useState({
-    username: '',
-    password: '',
-    full_name: '',
-    email: '',
-    role: 'front_desk'
-  });
+  const EMPTY_USER_FORM = { username: '', password: '', full_name: '', email: '', phone: '', role: 'front_desk' };
+  const [userForm, setUserForm] = useState(EMPTY_USER_FORM);
+  const [editingUserId, setEditingUserId] = useState(null); // null = adding a new user
+  const [savingUser, setSavingUser] = useState(false);
 
   // Notifications
   const [notifications, setNotifications] = useState({
@@ -564,25 +561,64 @@ export default function useSettings() {
     }
   };
 
-  const handleAddUser = async () => {
+  // Server errors come as { message } or { error, details[] } (password rules)
+  const userErrorText = (err, fallback) => {
+    const d = err.response?.data || {};
+    if (Array.isArray(d.details) && d.details.length) return d.details.map(x => x.message || x).join(', ');
+    return d.message || d.error || fallback;
+  };
+
+  const openAddUser = () => {
+    setEditingUserId(null);
+    setUserForm(EMPTY_USER_FORM);
+    setShowUserModal(true);
+  };
+
+  const openEditUser = (u) => {
+    setEditingUserId(u.id);
+    setUserForm({
+      username: u.username || '',
+      password: '', // blank = keep current password
+      full_name: u.full_name || '',
+      email: u.email || '',
+      phone: u.phone || '',
+      role: u.role || 'front_desk',
+    });
+    setShowUserModal(true);
+  };
+
+  const handleSaveUser = async (e) => {
+    if (e?.preventDefault) e.preventDefault(); // form submit — don't reload the page
+    setSavingUser(true);
     try {
-      await api.post('/users', userForm);
-      toast.success('User created successfully');
+      if (editingUserId) {
+        const payload = { ...userForm };
+        if (!payload.password) delete payload.password;
+        await api.put(`/users/${editingUserId}`, payload, { silent: true });
+        toast.success(payload.password ? 'User updated and password reset' : 'User updated');
+      } else {
+        await api.post('/users', userForm, { silent: true });
+        toast.success('User created successfully');
+      }
       setShowUserModal(false);
-      setUserForm({ username: '', password: '', full_name: '', email: '', role: 'front_desk' });
+      setEditingUserId(null);
+      setUserForm(EMPTY_USER_FORM);
       fetchUsers();
     } catch (err) {
-      toast.error(err.response?.data?.message || 'Failed to create user');
+      toast.error(userErrorText(err, editingUserId ? 'Failed to update user' : 'Failed to create user'));
+    } finally {
+      setSavingUser(false);
     }
   };
 
   const toggleUserActive = async (userItem) => {
+    if (userItem.is_active && !window.confirm(`Deactivate ${userItem.full_name || userItem.username}? They will be logged out and can't sign in until re-activated.`)) return;
     try {
-      await api.patch(`/users/${userItem.id}/toggle`);
+      await api.patch(`/users/${userItem.id}/toggle`, null, { silent: true });
       toast.success(`User ${userItem.is_active ? 'deactivated' : 'activated'}`);
       fetchUsers();
     } catch (err) {
-      toast.error('Failed to update user');
+      toast.error(userErrorText(err, 'Failed to update user'));
     }
   };
 
@@ -610,6 +646,7 @@ export default function useSettings() {
     addRoomForm, setAddRoomForm, addingRoom,
     amenities,
     users, showUserModal, setShowUserModal, userForm, setUserForm,
+    editingUserId, savingUser, openAddUser, openEditUser, handleSaveUser,
     notifications, setNotifications,
     billingSettings, setBillingSettings,
     mealSettings, setMealSettings,
@@ -634,7 +671,7 @@ export default function useSettings() {
     handleSaveTaxEdit,
     handleDeleteTax,
     toggleIntegration,
-    handleAddUser,
+    handleAddUser: handleSaveUser,
     toggleUserActive,
     getRoleBadgeClass,
   };

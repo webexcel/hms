@@ -9,7 +9,7 @@ router.use(authorize('admin'));
 
 router.get('/', userController.getAll);
 router.post('/', validatePassword, userController.create);
-router.put('/:id', userController.update);
+router.put('/:id', validatePassword, userController.update);
 router.patch('/:id/toggle', userController.toggleActive);
 
 module.exports = router;
