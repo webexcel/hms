@@ -66,7 +66,9 @@ export default function TopHeader() {
             <i className="bi bi-chevron-down ms-2 text-muted"></i>
           </div>
           <ul className="dropdown-menu dropdown-menu-end">
-            <li><a className="dropdown-item" href="#" onClick={(e) => { e.preventDefault(); navigate('/settings'); }}><i className="bi bi-gear me-2"></i>Settings</a></li>
+            {user?.role === 'admin' && (
+              <li><a className="dropdown-item" href="#" onClick={(e) => { e.preventDefault(); navigate('/settings'); }}><i className="bi bi-gear me-2"></i>Settings</a></li>
+            )}
             <li><hr className="dropdown-divider" /></li>
             <li><a className="dropdown-item text-danger" href="#" onClick={(e) => { e.preventDefault(); handleLogout(); }}><i className="bi bi-box-arrow-left me-2"></i>Logout</a></li>
           </ul>

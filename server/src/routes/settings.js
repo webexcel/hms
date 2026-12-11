@@ -6,6 +6,6 @@ const { authenticate, authorize } = require('../middleware/auth');
 router.use(authenticate);
 
 router.get('/', settingsController.getAll);
-router.put('/', authorize('admin', 'manager'), settingsController.update);
+router.put('/', authorize('admin'), settingsController.update);
 
 module.exports = router;
