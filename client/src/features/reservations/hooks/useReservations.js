@@ -313,7 +313,8 @@ export default function useReservations() {
 
   // Form handlers
   const handleOpenNewModal = (date) => {
-    const validDate = (typeof date === 'string' || date instanceof Date) && dayjs(date).isValid() ? date : null;
+    // Calendar passes a dayjs object; the "New Reservation" button passes nothing (→ today)
+    const validDate = (typeof date === 'string' || date instanceof Date || dayjs.isDayjs(date)) && dayjs(date).isValid() ? date : null;
     const checkIn = validDate ? dayjs(validDate).format('YYYY-MM-DD') : dayjs().format('YYYY-MM-DD');
     const checkOut = dayjs(checkIn).add(2, 'day').format('YYYY-MM-DD');
     setFormData({ ...initialFormData, check_in: checkIn, check_out: checkOut });

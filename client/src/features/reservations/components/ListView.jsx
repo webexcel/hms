@@ -37,6 +37,12 @@ export default function ListView({ reservations, loading, actionLoading, onActio
           const roomNumber = res.room_number || res.room?.room_number || res.room?.number || 'N/A';
           const roomType = res.room_type || res.room?.type || '';
           const nights = getNights(res.check_in, res.check_out);
+          // Occupancy follows the same rule as rate selection: 1 = Single, 2 = Double, 3+ = Triple
+          const adults = parseInt(res.adults, 10) || 0;
+          const occupancy = adults >= 3 ? { label: 'Triple', bg: '#ede9fe', color: '#6d28d9' }
+            : adults === 2 ? { label: 'Double', bg: '#dbeafe', color: '#1d4ed8' }
+            : adults === 1 ? { label: 'Single', bg: '#f1f5f9', color: '#475569' }
+            : null;
           const isLoading = actionLoading === res.id;
 
           return (
@@ -45,7 +51,14 @@ export default function ListView({ reservations, loading, actionLoading, onActio
               <div className="reservation-details">
                 <p className="res-guest">{guestName}</p>
                 <p className="res-info">
-                  <span><i className="bi bi-door-open"></i> Room {roomNumber}{roomType ? ` (${capitalize(roomType)})` : ''}</span>
+                  <span>
+                    <i className="bi bi-door-open"></i> Room {roomNumber}{roomType ? ` (${capitalize(roomType)})` : ''}
+                    {occupancy && (
+                      <span style={{ marginLeft: 6, padding: '1px 8px', borderRadius: 10, fontSize: 11, fontWeight: 700, background: occupancy.bg, color: occupancy.color }}>
+                        {occupancy.label}{res.extra_beds > 0 ? ` + ${res.extra_beds} Extra Bed${res.extra_beds > 1 ? 's' : ''}` : ''}
+                      </span>
+                    )}
+                  </span>
                   {(res.guest_phone || res.guest?.phone) && (
                     <span><i className="bi bi-telephone"></i> {res.guest_phone || res.guest?.phone}</span>
                   )}
