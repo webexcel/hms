@@ -99,7 +99,7 @@ export default function RoomGrid({ activeFilter, setActiveFilter, sortedFloors, 
                       const daysLeft = coDate ? Math.max(0, Math.ceil((new Date(coDate) - new Date()) / 86400000)) : 0;
                       return (
                         <>
-                          <div style={{ fontSize: 8, fontWeight: 700, color: '#64748b', marginTop: 2 }}>
+                          <div className="fd-room-stay" style={{ fontSize: 8, fontWeight: 700, color: '#64748b', marginTop: 2 }}>
                             {nights}N{daysLeft > 0 ? ` · ${daysLeft}d left` : ' · Today'}
                           </div>
                           {res.group_id && (

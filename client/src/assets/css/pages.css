@@ -130,15 +130,25 @@
 }
 .fd-room.available .fd-room-number { color: #166534; }
 
+/* Booked rooms: the whole box is filled so they stand out from available rooms */
 .fd-room.occupied {
-    border-left-color: #3b82f6; background: #eff6ff;
+    background: linear-gradient(135deg, #2563eb, #1d4ed8);
+    border: 2px solid #1e40af; border-left: 4px solid #1e3a8a;
+    box-shadow: 0 3px 10px rgba(37, 99, 235, 0.35);
 }
-.fd-room.occupied .fd-room-number { color: #1e40af; }
-
 .fd-room.reserved {
-    border-left-color: #f59e0b; background: #fffbeb;
+    background: linear-gradient(135deg, #f59e0b, #d97706);
+    border: 2px solid #b45309; border-left: 4px solid #92400e;
+    box-shadow: 0 3px 10px rgba(217, 119, 6, 0.35);
 }
-.fd-room.reserved .fd-room-number { color: #92400e; }
+.fd-room.occupied .fd-room-number,
+.fd-room.reserved .fd-room-number { color: #fff; }
+.fd-room.occupied .fd-room-type,
+.fd-room.reserved .fd-room-type,
+.fd-room.occupied .fd-room-stay,
+.fd-room.reserved .fd-room-stay { color: rgba(255, 255, 255, 0.92) !important; }
+.fd-room.occupied .fd-room-stay,
+.fd-room.reserved .fd-room-stay { font-size: 9px !important; }
 
 .fd-room.arriving {
     border-left-color: #06b6d4; background: #ecfeff;
@@ -5212,3 +5222,15 @@
     .table-responsive { -webkit-overflow-scrolling: touch; }
 }
 
+
+/* Dirty / overdue booked rooms keep their warning look (light red) with readable text */
+.fd-room.occupied.fd-dirty, .fd-room.reserved.fd-dirty,
+.fd-room.occupied.fd-overdue, .fd-room.reserved.fd-overdue {
+    border: 2px solid #ef4444; border-left: 4px solid #dc2626;
+}
+.fd-room.occupied.fd-dirty .fd-room-type, .fd-room.reserved.fd-dirty .fd-room-type,
+.fd-room.occupied.fd-dirty .fd-room-stay, .fd-room.reserved.fd-dirty .fd-room-stay,
+.fd-room.occupied.fd-overdue .fd-room-type, .fd-room.reserved.fd-overdue .fd-room-type,
+.fd-room.occupied.fd-overdue .fd-room-stay, .fd-room.reserved.fd-overdue .fd-room-stay {
+    color: #7f1d1d !important;
+}
