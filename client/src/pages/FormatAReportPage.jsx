@@ -279,7 +279,7 @@ export default function FormatAReportPage() {
             {report.unpaid_restaurant_orders.slice(0, 6).map(o => `${o.order_number} ${formatCurrency(parseFloat(o.total))}`).join(', ')}
             {report.unpaid_restaurant_orders.length > 6 ? ' …' : ''}
           </div>
-          <a href="/restaurant" className="btn btn-sm btn-danger" style={{ whiteSpace: 'nowrap', fontSize: 11 }}>Mark paid</a>
+          <a href="/restaurant?tab=bills" className="btn btn-sm btn-danger" style={{ whiteSpace: 'nowrap', fontSize: 11 }}>Mark paid</a>
         </div>
       )}
 

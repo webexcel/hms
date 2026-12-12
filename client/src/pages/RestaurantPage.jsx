@@ -42,6 +42,7 @@ const RestaurantPage = () => {
     handlePostToRoom,
     handleToggleAvailability,
     handleUpdateOrderStatus,
+    handlePayWalkIn,
     fetchData,
   } = useRestaurant();
 
@@ -91,6 +92,7 @@ const RestaurantPage = () => {
               setActiveFilter={setActiveFilter}
               handleUpdateOrderStatus={handleUpdateOrderStatus}
               handlePostToRoom={handlePostToRoom}
+              handlePayWalkIn={handlePayWalkIn}
             />
           </div>
         </>

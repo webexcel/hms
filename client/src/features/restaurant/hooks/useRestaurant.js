@@ -26,7 +26,10 @@ export function useRestaurant() {
   const [stats, setStats] = useState({ totalOrders: 0, totalPosted: 0, pendingOrders: 0 });
   const [loading, setLoading] = useState(true);
   const [activeFilter, setActiveFilter] = useState('all');
-  const [activeTab, setActiveTab] = useState('orders');
+  const [activeTab, setActiveTab] = useState(() => {
+    const t = new URLSearchParams(window.location.search).get('tab');
+    return ['orders', 'bills', 'menu'].includes(t) ? t : 'orders';
+  });
 
   const [orderForm, setOrderForm] = useState(INITIAL_ORDER_FORM);
   // Orders without a room are walk-in bills: they must be paid with a mode so Format A counts them
@@ -184,6 +187,17 @@ export function useRestaurant() {
     }
   };
 
+  // Walk-in (no room) order: record payment with its mode so Format A counts it
+  const handlePayWalkIn = async (orderId, method) => {
+    try {
+      await api.put(`/restaurant/orders/${orderId}/pay`, { payment_method: method });
+      toast.success(`Marked paid (${method.toUpperCase()})`);
+      fetchData();
+    } catch (error) {
+      toast.error(error?.response?.data?.message || 'Failed to record payment');
+    }
+  };
+
   const handlePostToRoom = async (orderId) => {
     try {
       await api.put(`/restaurant/orders/${orderId}/post-to-room`);
@@ -264,6 +278,7 @@ export function useRestaurant() {
     walkInPaymentMethod,
     setWalkInPaymentMethod,
     handlePostToRoom,
+    handlePayWalkIn,
     handleUpdateOrderStatus,
     fetchData,
 

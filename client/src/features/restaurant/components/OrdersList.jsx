@@ -16,7 +16,7 @@ const formatTime = (dateStr) => {
   return new Date(dateStr).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', hour12: true });
 };
 
-const OrdersList = ({ filteredOrders, activeFilter, setActiveFilter, handleUpdateOrderStatus, handlePostToRoom }) => (
+const OrdersList = ({ filteredOrders, activeFilter, setActiveFilter, handleUpdateOrderStatus, handlePostToRoom, handlePayWalkIn }) => (
   <div className="col-12">
     <div style={{ background: '#fff', borderRadius: 12, padding: 20, boxShadow: '0 1px 3px rgba(0,0,0,0.05)', border: '1px solid #e5e7eb' }}>
       <div className="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
@@ -87,7 +87,25 @@ const OrdersList = ({ filteredOrders, activeFilter, setActiveFilter, handleUpdat
                             </button>
                           </>
                         )}
-                        {order.status === 'served' && !order.posted_to_room && handlePostToRoom && (
+                        {/* No room = walk-in bill: pay with a mode (Post only works for room orders) */}
+                        {!order.room_id && order.status !== 'cancelled' && order.payment_status !== 'paid' && handlePayWalkIn && (
+                          <>
+                            <span style={{ fontSize: 9, fontWeight: 700, color: '#dc2626', alignSelf: 'center', marginRight: 2 }}>PAY:</span>
+                            {[['cash', 'Cash'], ['upi', 'UPI'], ['card', 'Card']].map(([m, l]) => (
+                              <button key={m} className="btn btn-sm btn-outline-success" style={{ fontSize: 10, padding: '2px 8px', fontWeight: 700 }}
+                                onClick={() => { if (window.confirm(`Mark ${order.order_number || 'order'} (${formatCurrency(parseFloat(order.total) || 0)}) as paid by ${l}?`)) handlePayWalkIn(order.id, m); }}
+                                title={`Mark paid — ${l}`}>
+                                {l}
+                              </button>
+                            ))}
+                          </>
+                        )}
+                        {!order.room_id && order.payment_status === 'paid' && (
+                          <span style={{ fontSize: 9, fontWeight: 700, padding: '2px 6px', borderRadius: 10, background: '#dcfce7', color: '#166534' }}>
+                            PAID ({(order.payment_method || '').toUpperCase()})
+                          </span>
+                        )}
+                        {order.room_id && order.status === 'served' && !order.posted_to_room && handlePostToRoom && (
                           <button className="btn btn-sm btn-primary" style={{ fontSize: 10, padding: '2px 8px' }}
                             onClick={() => handlePostToRoom(order.id)} title="Post to Room Billing">
                             <i className="bi bi-receipt me-1"></i>Post
