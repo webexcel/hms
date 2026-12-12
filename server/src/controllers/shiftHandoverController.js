@@ -83,11 +83,7 @@ const create = async (req, res, next) => {
       const { RestaurantOrder, HrHandover, GpayTransfer, Payment } = req.db;
 
       // Find the previous handover to determine this shift's period
-      const prevHandover = await ShiftHandover.findOne({
-        where: { id: { [Op.lt]: handover.id }, report_number: { [Op.regexp]: '^FA-[0-9]+$' } },
-        order: [['id', 'DESC']],
-        raw: true,
-      });
+      const prevHandover = await findLastRealClose(ShiftHandover, handover.id);
       const periodStart = prevHandover ? new Date(prevHandover.created_at || prevHandover.createdAt) : new Date(0);
       const periodEnd = new Date(handover.created_at || handover.createdAt);
       const periodWhere = { shift_handover_id: null, created_at: { [Op.between]: [periodStart, periodEnd] } };
@@ -438,6 +434,25 @@ const getLastClosing = async (req, res, next) => {
 };
 
 // GET /format-a — Auto-populated Format A shift handover report
+// A "real" shift close is one saved for its own day. Backfilled reports (saved later for a
+// past date) don't mark the end of the current shift, so they are skipped.
+const findLastRealClose = async (ShiftHandover, beforeId = null) => {
+  const recent = await ShiftHandover.findAll({
+    where: {
+      report_number: { [Op.regexp]: '^FA-[0-9]+$' },
+      ...(beforeId ? { id: { [Op.lt]: beforeId } } : {}),
+    },
+    order: [['created_at', 'DESC']],
+    limit: 50,
+    raw: true,
+  });
+  return recent.find((h) => {
+    const created = h.created_at || h.createdAt;
+    if (!h.shift_date || !created) return true;
+    return dayjs(h.shift_date).format('YYYY-MM-DD') >= dayjs(created).format('YYYY-MM-DD');
+  }) || null;
+};
+
 const getFormatA = async (req, res, next) => {
   try {
     const { Room, Guest, Reservation, Payment, Billing, RestaurantOrder, ShiftHandover } = req.db;
@@ -451,17 +466,31 @@ const getFormatA = async (req, res, next) => {
       raw: true,
     });
     const previousClosingBalance = lastHandover ? parseFloat(lastHandover.cash_in_hand) || 0 : 0;
-    // Data start = last handover time OR start of today (whichever applies)
+    // Data start:
+    //  • Current shift (today / future date): everything since the last real shift close — even if
+    //    that close was yesterday — so late-night money received after closing isn't lost.
+    //  • Backfill (past date): that calendar day (or from a close made on that day).
     const todayStart = dayjs(reportDate).startOf('day').toDate();
+    const isCurrentShift = !dayjs(reportDate).isBefore(dayjs(), 'day');
     let dayStart = todayStart;
-    const lastHandoverTime = lastHandover?.created_at || lastHandover?.createdAt;
-    if (lastHandover && lastHandoverTime) {
-      const handoverTime = new Date(lastHandoverTime);
-      // Only use handover time if it's today (same reportDate)
-      if (dayjs(handoverTime).format('YYYY-MM-DD') === reportDate) {
-        dayStart = handoverTime;
+    if (isCurrentShift) {
+      const lastClose = await findLastRealClose(ShiftHandover);
+      const lastCloseTime = lastClose && (lastClose.created_at || lastClose.createdAt);
+      if (lastCloseTime) dayStart = new Date(lastCloseTime);
+    } else {
+      const lastHandoverTime = lastHandover?.created_at || lastHandover?.createdAt;
+      if (lastHandoverTime && dayjs(lastHandoverTime).format('YYYY-MM-DD') === reportDate) {
+        dayStart = new Date(lastHandoverTime);
       }
     }
+    // Payments: by payment_date in the window. For the current shift also include payments
+    // ENTERED since the last close but dated earlier (e.g. backdated check-in advances).
+    const paymentWindow = isCurrentShift
+      ? { [Op.or]: [
+          { payment_date: { [Op.between]: [dayStart, dayEnd] } },
+          { created_at: { [Op.between]: [dayStart, dayEnd] } },
+        ] }
+      : { payment_date: { [Op.between]: [dayStart, dayEnd] } };
 
     // 1. Room-wise status with guest details
     const rooms = await Room.findAll({
@@ -562,7 +591,7 @@ const getFormatA = async (req, res, next) => {
     // so backdated check-in advances flow into the correct day's report
     const payments = await Payment.findAll({
       where: {
-        payment_date: { [Op.between]: [dayStart, dayEnd] },
+        ...paymentWindow,
       },
       include: [
         {
@@ -655,7 +684,12 @@ const getFormatA = async (req, res, next) => {
     // 7. Walk-in restaurant orders today (paid only — split by payment method)
     const restaurantOrders = await RestaurantOrder.findAll({
       where: {
-        created_at: { [Op.between]: [dayStart, dayEnd] },
+        ...(isCurrentShift
+          ? { [Op.or]: [
+              { paid_at: { [Op.between]: [dayStart, dayEnd] } },
+              { paid_at: null, created_at: { [Op.between]: [dayStart, dayEnd] } },
+            ] }
+          : { created_at: { [Op.between]: [dayStart, dayEnd] } }),
         status: { [Op.ne]: 'cancelled' },
         room_id: null,
         payment_status: 'paid',
@@ -676,11 +710,13 @@ const getFormatA = async (req, res, next) => {
     // 8. Non-advance payments today (checkout payments + in-house partial payments)
     const checkoutPayments = await Payment.findAll({
       where: {
-        payment_date: { [Op.between]: [dayStart, dayEnd] },
-        payment_type: { [Op.ne]: 'refund' },
-        [Op.or]: [
-          { notes: null },
-          { notes: { [Op.notLike]: '%advance%' } },
+        [Op.and]: [
+          paymentWindow,
+          { payment_type: { [Op.ne]: 'refund' } },
+          { [Op.or]: [
+            { notes: null },
+            { notes: { [Op.notLike]: '%advance%' } },
+          ] },
         ],
       },
       raw: true,
@@ -693,7 +729,7 @@ const getFormatA = async (req, res, next) => {
     // 9. Refunds issued today
     const refundPayments = await Payment.findAll({
       where: {
-        payment_date: { [Op.between]: [dayStart, dayEnd] },
+        ...paymentWindow,
         payment_type: 'refund',
       },
       raw: true,
@@ -713,10 +749,13 @@ const getFormatA = async (req, res, next) => {
     // 10. HR handovers since last saved shift
     const { HrHandover } = req.db;
     const hrHandovers = await HrHandover.findAll({
-      where: {
-        shift_date: reportDate,
-        created_at: { [Op.between]: [dayStart, dayEnd] },
-      },
+      where: isCurrentShift
+        ? {
+            shift_handover_id: null,
+            created_at: { [Op.between]: [dayStart, dayEnd] },
+            shift_date: { [Op.gte]: dayjs(dayStart).format('YYYY-MM-DD') },
+          }
+        : { shift_date: reportDate, created_at: { [Op.between]: [dayStart, dayEnd] } },
       order: [['created_at', 'ASC']],
       raw: true,
     });
@@ -725,7 +764,7 @@ const getFormatA = async (req, res, next) => {
     // Payment method breakdown for today's non-refund payments (for cash reconciliation)
     const allPaymentsToday = await Payment.findAll({
       where: {
-        payment_date: { [Op.between]: [dayStart, dayEnd] },
+        ...paymentWindow,
         payment_type: { [Op.ne]: 'refund' },
       },
       raw: true,
@@ -761,6 +800,8 @@ const getFormatA = async (req, res, next) => {
       generated_by: req.user?.username || 'System',
       previous_closing_balance: previousClosingBalance,
       last_report_number: lastHandover?.report_number || null,
+      period_start: dayjs(dayStart).format('YYYY-MM-DD HH:mm:ss'),
+      period_end: dayjs(dayEnd).format('YYYY-MM-DD HH:mm:ss'),
       shifts_saved_today: (await ShiftHandover.findAll({
         where: {
           shift_date: reportDate,

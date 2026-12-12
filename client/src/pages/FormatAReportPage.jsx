@@ -217,6 +217,16 @@ export default function FormatAReportPage() {
         </div>
       </div>
 
+      {report?.period_start && (
+        <div className="d-print-none mb-3" style={{ background: '#eff6ff', border: '1px solid #bfdbfe', borderRadius: 8, padding: '8px 12px', fontSize: 12, color: '#1e40af' }}>
+          <i className="bi bi-clock-history me-1"></i>
+          {isBackfill ? 'Showing transactions for ' : 'Includes all transactions since the last shift close: '}
+          <strong>{dayjs(report.period_start).format('DD MMM YYYY, hh:mm A')}</strong>
+          {' → '}
+          <strong>{isBackfill ? dayjs(report.period_end).format('DD MMM YYYY, hh:mm A') : 'now'}</strong>
+        </div>
+      )}
+
       {/* Report */}
       <div className="format-a-report">
         {/* Header */}
