@@ -4,7 +4,7 @@ import { formatDate, formatCurrency, capitalize } from '../../../utils/formatter
 import { gstInclusiveRate } from '../hooks/useFrontDesk';
 import { useApi } from '../../../hooks/useApi';
 import toast from 'react-hot-toast';
-import { getOtaPayer } from '../../../utils/otaPayer';
+import { getOtaPayer, getOtaName } from '../../../utils/otaPayer';
 
 export default function CheckOutModal({
   showCheckOutModal, setShowCheckOutModal, checkOutData, selectedRoom,
@@ -17,14 +17,31 @@ export default function CheckOutModal({
   availableTransferRooms, selectedTransferRoom, handleRoomTransfer,
   sendInvoice, setSendInvoice,
   handleCheckOut, handleGroupCheckOut, handleConvertToNightly,
-  navigate, fetchData,
+  navigate, fetchData, setCheckOutData,
   showRestaurantCharges, setShowRestaurantCharges,
 }) {
   // Agoda etc. collect from the guest and pay the hotel later: the balance is owed by the channel
-  const otaPayer = getOtaPayer(checkOutData?.source);
+  const otaPayer = getOtaPayer(checkOutData?.source, checkOutData?.ota_payment);
+  const otaName = getOtaName(checkOutData?.source);
+  const [switchingOtaPayment, setSwitchingOtaPayment] = useState(false);
+  // Fix a wrongly-set OTA booking: prepaid by OTA ↔ pay at hotel
+  const switchOtaPayment = async (mode) => {
+    if (!checkOutData?.id) return;
+    try {
+      setSwitchingOtaPayment(true);
+      await apiPatch(`/reservations/${checkOutData.id}/ota-payment`, { ota_payment: mode });
+      if (setCheckOutData) setCheckOutData({ ...checkOutData, ota_payment: mode });
+      toast.success(mode === 'prepaid' ? `Marked as prepaid by ${otaName}` : 'Marked as pay at hotel');
+      if (fetchData) fetchData(true);
+    } catch (err) {
+      toast.error(err?.response?.data?.message || 'Failed to update');
+    } finally {
+      setSwitchingOtaPayment(false);
+    }
+  };
   const otaDue = !!(otaPayer && coBilling && coBalance > 0);
   const checkoutBlocked = !coBilling || (coBalance !== 0 && !otaDue);
-  const { get: apiGet, post } = useApi();
+  const { get: apiGet, post, patch: apiPatch } = useApi();
   const [showConvert, setShowConvert] = useState(false);
   const [convertDate, setConvertDate] = useState('');
   const [convertRate, setConvertRate] = useState('');
@@ -427,6 +444,11 @@ export default function CheckOutModal({
                       {otaPayer} booking — do not collect this from the guest. You can check out now; record the payment in Billing when {otaPayer} pays.
                     </div>
                   </div>
+                  <button type="button" className="btn btn-sm btn-outline-secondary" style={{ borderRadius: 8, fontSize: 11, whiteSpace: 'nowrap' }}
+                    disabled={switchingOtaPayment} onClick={() => switchOtaPayment('pay_at_hotel')}
+                    title="Use this if the guest is paying at the hotel instead">
+                    <i className="bi bi-arrow-left-right me-1"></i>Guest pays at hotel
+                  </button>
                 </div>
               </div>
             )}
@@ -442,8 +464,16 @@ export default function CheckOutModal({
                     </div>
                     <div style={{ fontSize: 12, color: '#991b1b' }}>
                       {!coBilling ? 'Billing must be created before checkout.' : 'Please collect payment in the Billing section before checkout.'}
+                      {otaName && checkOutData?.ota_payment === 'pay_at_hotel' && ` (${otaName} booking — pay at hotel)`}
                     </div>
                   </div>
+                  {coBilling && otaName && checkOutData?.ota_payment === 'pay_at_hotel' && (
+                    <button type="button" className="btn btn-sm btn-outline-secondary" style={{ borderRadius: 8, fontSize: 11, whiteSpace: 'nowrap' }}
+                      disabled={switchingOtaPayment} onClick={() => switchOtaPayment('prepaid')}
+                      title={`Use this if ${otaName} already collected from the guest`}>
+                      <i className="bi bi-arrow-left-right me-1"></i>Prepaid by {otaName}
+                    </button>
+                  )}
                   {coBilling?.id && (
                     <button type="button" className="btn btn-sm" style={{ background: '#dc2626', color: '#fff', borderRadius: 8, fontWeight: 600, whiteSpace: 'nowrap' }}
                       onClick={() => { setShowCheckOutModal(false); navigate(`/billing?reservation=${checkOutData.id}`); }}>

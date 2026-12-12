@@ -98,7 +98,7 @@ const list = async (req, res, next) => {
       include: [
         { model: Guest, as: 'guest', where: Object.keys(guestWhere).length ? guestWhere : undefined, required: false },
         { model: Reservation, as: 'reservation',
-          attributes: ['id', 'group_id', 'room_id', 'reservation_number', 'check_in_date', 'check_out_date', 'status', 'source'],
+          attributes: ['id', 'group_id', 'room_id', 'reservation_number', 'check_in_date', 'check_out_date', 'status', 'source', 'ota_payment'],
           where: Object.keys(reservationWhere).length ? reservationWhere : undefined,
           required: false,
           include: [{ model: Room, as: 'room', attributes: ['id', 'room_number', 'room_type'], where: Object.keys(roomWhere).length ? roomWhere : undefined, required: false }] },
@@ -1122,31 +1122,35 @@ const applyDiscount = async (req, res, next) => {
 
     const allItems = await BillingItem.findAll({ where: { billing_id: billing.id } });
 
-    // Discount can only be applied against Misc charges, not base rate
-    let miscTotal = 0;
-    for (const item of allItems) {
-      if (item.item_type === 'service' && item.description && item.description.toLowerCase().includes('misc')) {
-        miscTotal += parseFloat(item.amount) || 0;
-      }
+    // OM discount on the OVERALL bill (what the guest pays, incl. GST), in whole rupees, ADDED to
+    // any discount already on the bill. Refresh totals first so we work from the current amounts.
+    await recalculateBillingTotals(billing, BillingItem, { items: allItems });
+    const subtotal = parseFloat(billing.subtotal) || 0;
+    const existingDiscount = parseFloat(billing.discount_amount) || 0;
+    const currentTotal = parseFloat(billing.grand_total) || 0; // incl. GST, after existing discount
+    if (currentTotal <= 0 || subtotal <= 0) {
+      return res.status(400).json({ message: 'Nothing left on this bill to discount' });
     }
 
-    if (miscTotal <= 0) {
-      return res.status(400).json({ message: 'No misc charges to apply discount on. Discount can only be applied on Misc charges.' });
+    const isPercent = discount_type === 'percent' || discount_type === 'percentage';
+    // Rupees off the overall price (incl. GST), whole rupees, capped to the bill
+    let offInclGst = isPercent ? Math.round(currentTotal * (Math.min(100, discVal) / 100)) : Math.round(discVal);
+    offInclGst = Math.min(offInclGst, Math.floor(currentTotal));
+    if (offInclGst <= 0) {
+      return res.status(400).json({ message: 'Discount amount is too small' });
     }
 
-    let discountAmount;
-    if (discount_type === 'percent' || discount_type === 'percentage') {
-      discountAmount = Math.round(miscTotal * (discVal / 100) * 100) / 100;
-    } else {
-      discountAmount = Math.round(discVal * 100) / 100;
-    }
+    // Billing applies discounts before GST (spread across all items), so convert the incl.-GST
+    // rupee amount to its pre-GST equivalent. Round UP to the paisa so the new total lands on the
+    // round figure (recalculate ignores up to 10 paise of noise).
+    const preGst = subtotal - existingDiscount;
+    const inclGst = preGst + (parseFloat(billing.cgst_amount) || 0) + (parseFloat(billing.sgst_amount) || 0) + (parseFloat(billing.igst_amount) || 0);
+    let addPre = inclGst > 0 ? Math.ceil(offInclGst * (preGst / inclGst) * 100 - 1e-9) / 100 : offInclGst;
+    let discountAmount = Math.round((existingDiscount + addPre) * 100) / 100;
+    if (offInclGst >= Math.floor(currentTotal) || discountAmount > subtotal) discountAmount = subtotal;
 
-    // Cap discount at misc total
-    if (discountAmount > miscTotal) {
-      discountAmount = miscTotal;
-    }
-
-    const notes = discount_reason ? `OM Discount: ${discount_reason}` : 'OM Discount';
+    const label = `${isPercent ? `${Math.min(100, discVal)}%` : `Rs ${offInclGst}`} off${discount_reason ? ` (${discount_reason})` : ''}`;
+    const notes = [billing.notes && existingDiscount > 0 ? billing.notes : null, `OM Discount: ${label}`].filter(Boolean).join(' | ').slice(0, 1000);
 
     await recalculateBillingTotals(billing, BillingItem, {
       items: allItems,

@@ -149,7 +149,7 @@ function FolioRow({
   const checkOut = billing.reservation?.check_out_date;
   const resStatus = billing.reservation?.status;
   // Agoda etc.: the remaining balance is owed by the channel, not the guest
-  const otaPayer = getOtaPayer(billing.reservation?.source);
+  const otaPayer = getOtaPayer(billing.reservation?.source, billing.reservation?.ota_payment);
   const otaDue = otaPayer && balance > 0;
 
   return (

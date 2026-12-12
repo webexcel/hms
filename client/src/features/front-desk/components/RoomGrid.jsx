@@ -1,7 +1,7 @@
 import { STATUS_FILTERS, LEGEND_ITEMS } from '../hooks/useFrontDesk';
 import { capitalize } from '../../../utils/formatters';
 import { getDueCheckout, formatDue } from '../../../utils/stayTimes';
-import { getOtaPayer, getOtaTag } from '../../../utils/otaPayer';
+import { getOtaName, getOtaTag } from '../../../utils/otaPayer';
 
 const ROOM_TYPE_COLORS = {
   standard: '#3b82f6',          // blue
@@ -109,12 +109,16 @@ export default function RoomGrid({ activeFilter, setActiveFilter, sortedFloors, 
                           </div>
                           {res.group_id ? (
                             <span style={{ position: 'absolute', top: 4, right: 4, background: '#f59e0b', color: '#fff', fontSize: 9, fontWeight: 800, padding: '1px 5px', borderRadius: 3, letterSpacing: 0.5 }}>GRP</span>
-                          ) : getOtaPayer(res.source) && (
-                            <span title={`${getOtaPayer(res.source)} booking — balance is paid by ${getOtaPayer(res.source)}`}
-                              style={{ position: 'absolute', top: 4, right: 4, background: '#7c3aed', color: '#fff', fontSize: 9, fontWeight: 800, padding: '1px 5px', borderRadius: 3, letterSpacing: 0.5 }}>
-                              {getOtaTag(res.source)}
-                            </span>
-                          )}
+                          ) : getOtaName(res.source) && (() => {
+                            const payAtHotel = res.ota_payment === 'pay_at_hotel';
+                            const name = getOtaName(res.source);
+                            return (
+                              <span title={payAtHotel ? `${name} booking — PAY AT HOTEL: collect from guest` : `${name} booking — prepaid, balance is paid by ${name}`}
+                                style={{ position: 'absolute', top: 4, right: 4, background: payAtHotel ? '#ea580c' : '#7c3aed', color: '#fff', fontSize: 9, fontWeight: 800, padding: '1px 5px', borderRadius: 3, letterSpacing: 0.5 }}>
+                                {getOtaTag(res.source)}{payAtHotel ? ' · PAH' : ''}
+                              </span>
+                            );
+                          })()}
                         </>
                       );
                     })()}

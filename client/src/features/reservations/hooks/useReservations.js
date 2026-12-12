@@ -4,6 +4,7 @@ import { useAuth } from '../../../context/AuthContext';
 import { formatCurrency } from '../../../utils/formatters';
 import toast from 'react-hot-toast';
 import dayjs from 'dayjs';
+import { isOtaSource } from '../../../utils/otaPayer';
 
 // GST-inclusive rate helper (5% GST)
 export const gstInclusiveRate = (baseRate) => Math.round((parseFloat(baseRate) || 0) * 1.05);
@@ -56,6 +57,7 @@ export const initialFormData = {
   children: 0,
   rate_per_night: '',
   source: 'direct',
+  ota_payment: 'prepaid',
   payment_mode: 'pay_at_hotel',
   first_name: '',
   last_name: '',
@@ -503,6 +505,7 @@ export default function useReservations() {
         adults: formData.adults || 2,
         children: formData.children || 0,
         source: formData.source,
+        ...(isOtaSource(formData.source) ? { ota_payment: formData.ota_payment || 'prepaid' } : {}),
         special_requests: [specialReqs, isHourly ? `Short Stay: ${expectedHours}h` : ''].filter(Boolean).join(' | '),
         meal_plan: isHourly ? 'none' : mealPlan,
         booking_type: bookingType,

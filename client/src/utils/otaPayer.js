@@ -26,8 +26,23 @@ const lookup = (source) => {
   return OTA_PAYERS[key] || OTA_PAYERS[key.replace(/_/g, '')] || null;
 };
 
-/** OTA name (e.g. 'Agoda', 'MakeMyTrip') if this booking's balance is paid by the OTA, else null. */
-export function getOtaPayer(source) {
+/** True if the booking source is an OTA (whether prepaid or pay-at-hotel). */
+export function isOtaSource(source) {
+  return !!lookup(source);
+}
+
+/** OTA name for display (e.g. 'MakeMyTrip'), regardless of payment mode. */
+export function getOtaName(source) {
+  return lookup(source)?.name || null;
+}
+
+/**
+ * OTA name if this booking's balance is paid by the OTA, else null.
+ * `otaPayment` is the booking's ota_payment: 'pay_at_hotel' means the guest pays at the desk,
+ * so nothing is owed by the OTA. 'prepaid' or not set (older bookings) → paid by the OTA.
+ */
+export function getOtaPayer(source, otaPayment) {
+  if (otaPayment === 'pay_at_hotel') return null;
   return lookup(source)?.name || null;
 }
 
@@ -35,3 +50,8 @@ export function getOtaPayer(source) {
 export function getOtaTag(source) {
   return lookup(source)?.tag || null;
 }
+
+export const OTA_PAYMENT_OPTIONS = [
+  { value: 'prepaid', label: 'Prepaid by OTA' },
+  { value: 'pay_at_hotel', label: 'Pay at hotel' },
+];

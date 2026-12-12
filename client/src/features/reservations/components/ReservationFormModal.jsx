@@ -4,6 +4,7 @@ import 'react-date-range/dist/styles.css';
 import 'react-date-range/dist/theme/default.css';
 import dayjs from 'dayjs';
 import { formatDate, formatCurrency, capitalize } from '../../../utils/formatters';
+import { isOtaSource, OTA_PAYMENT_OPTIONS } from '../../../utils/otaPayer';
 import {
   gstInclusiveRate, gstExclusiveRate, SOURCE_OPTIONS, PAYMENT_OPTIONS, GUEST_OPTIONS,
 } from '../hooks/useReservations';
@@ -534,6 +535,26 @@ export default function ReservationFormModal({
                         ))}
                       </select>
                     </div>
+                    {isOtaSource(formData.source) && (
+                      <div className="col-md-6">
+                        <label className="form-label-custom">OTA Payment</label>
+                        <select
+                          className="form-select form-select-custom"
+                          value={formData.ota_payment || 'prepaid'}
+                          onChange={(e) => handleFormChange('ota_payment', e.target.value)}
+                          style={{ fontWeight: 700, color: (formData.ota_payment || 'prepaid') === 'prepaid' ? '#6d28d9' : '#c2410c' }}
+                        >
+                          {OTA_PAYMENT_OPTIONS.map((opt) => (
+                            <option key={opt.value} value={opt.value}>{opt.label}</option>
+                          ))}
+                        </select>
+                        <small className="text-muted" style={{ fontSize: 11 }}>
+                          {(formData.ota_payment || 'prepaid') === 'prepaid'
+                            ? 'OTA collected from the guest — balance shown as "Yet to pay from OTA"'
+                            : 'Guest pays at the front desk — collect before check-out'}
+                        </small>
+                      </div>
+                    )}
                     <div className="col-md-6">
                       <label className="form-label-custom">Payment Mode</label>
                       <select

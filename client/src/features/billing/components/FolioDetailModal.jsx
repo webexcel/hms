@@ -13,7 +13,7 @@ export default function FolioDetailModal({
 }) {
   const [gstToggling, setGstToggling] = useState(false);
   // Agoda etc. collect from the guest and pay the hotel later
-  const otaPayer = getOtaPayer(selectedBilling?.reservation?.source);
+  const otaPayer = getOtaPayer(selectedBilling?.reservation?.source, selectedBilling?.reservation?.ota_payment);
   const otaDue = !!(otaPayer && parseFloat(selectedBilling?.balance_due) > 0);
 
   const handleToggleGst = async () => {
@@ -246,22 +246,25 @@ function DiscountPanel({ selectedBilling, billingItems, onApplyDiscount }) {
 
   const hasDiscount = parseFloat(selectedBilling?.discount_amount) > 0;
 
-  // Calculate max discount from misc items only
-  const miscTotal = (billingItems || [])
-    .filter(i => i.item_type === 'service' && i.description && i.description.toLowerCase().includes('misc'))
-    .reduce((s, i) => s + (parseFloat(i.amount) || 0), 0);
+  // Discount is on the overall bill — what the guest pays now (incl. GST), in whole rupees
+  const currentTotal = parseFloat(selectedBilling?.grand_total) || 0;
+  const v = Number(discountValue) || 0;
+  const offAmount = v > 0
+    ? Math.min(Math.floor(currentTotal), Math.round(discountType === 'percent' ? currentTotal * Math.min(100, v) / 100 : v))
+    : 0;
 
   const handleApply = async () => {
     if (!discountValue || Number(discountValue) <= 0) return;
-    if (miscTotal <= 0) {
-      toast.error('No misc charges to apply discount on');
+    if (currentTotal <= 0) {
+      toast.error('Nothing left on this bill to discount');
       return;
     }
-    const effectiveDiscount = discountType === 'percent'
-      ? miscTotal * (Number(discountValue) / 100)
-      : Number(discountValue);
-    if (effectiveDiscount > miscTotal) {
-      toast.error(`Max discount is ${formatCurrency(miscTotal)} (Misc charges only)`);
+    if (discountType === 'amount' && Number(discountValue) > currentTotal) {
+      toast.error(`Max discount is ${formatCurrency(currentTotal)} (the full bill)`);
+      return;
+    }
+    if (discountType === 'percent' && Number(discountValue) > 100) {
+      toast.error('Max discount is 100%');
       return;
     }
     setApplying(true);
@@ -341,8 +344,8 @@ function DiscountPanel({ selectedBilling, billingItems, onApplyDiscount }) {
             <div className="col-md-6">
               <input type="number" className="form-control form-control-sm"
                 value={discountValue} onChange={e => setDiscountValue(e.target.value)}
-                min="0" max={discountType === 'percent' ? 100 : miscTotal}
-                placeholder={discountType === 'percent' ? 'Max 100%' : `Max ${miscTotal}`}
+                min="0" max={discountType === 'percent' ? 100 : Math.floor(currentTotal)}
+                placeholder={discountType === 'percent' ? 'Max 100%' : `Max ${Math.floor(currentTotal)}`}
                 style={{ borderRadius: 8 }} />
             </div>
           </div>
@@ -362,18 +365,22 @@ function DiscountPanel({ selectedBilling, billingItems, onApplyDiscount }) {
           </div>
           <button type="button" className="btn btn-sm w-100 mt-2"
             style={{ background: '#7c3aed', color: '#fff', borderRadius: 8, fontWeight: 600 }}
-            onClick={handleApply} disabled={applying || !discountValue || miscTotal <= 0}>
+            onClick={handleApply} disabled={applying || !discountValue || currentTotal <= 0}>
             {applying ? (
               <><span className="spinner-border spinner-border-sm me-2"></span>Applying...</>
             ) : (
               <><i className="bi bi-check-lg me-1"></i>Apply Discount</>
             )}
           </button>
-          <small style={{ color: miscTotal > 0 ? '#7c3aed' : '#dc2626', fontSize: 11, marginTop: 8, display: 'block' }}>
+          {offAmount > 0 && (
+            <div style={{ marginTop: 8, padding: '6px 10px', background: '#fff', borderRadius: 8, border: '1px solid #ddd6fe', fontSize: 12, display: 'flex', justifyContent: 'space-between' }}>
+              <span style={{ color: '#6d28d9' }}>{formatCurrency(currentTotal)} − {formatCurrency(offAmount)}</span>
+              <strong style={{ color: '#1e1b4b' }}>New total: {formatCurrency(currentTotal - offAmount)}</strong>
+            </div>
+          )}
+          <small style={{ color: '#7c3aed', fontSize: 11, marginTop: 8, display: 'block' }}>
             <i className="bi bi-info-circle me-1"></i>
-            {miscTotal > 0
-              ? `Max discount: ${formatCurrency(miscTotal)} (Misc charges only)`
-              : 'No misc charges — discount not available'}
+            Discount on the overall bill (incl. GST){hasDiscount ? ' — added to the discount already given' : ''}. Max {formatCurrency(currentTotal)}.
           </small>
         </>
       )}
@@ -384,7 +391,7 @@ function DiscountPanel({ selectedBilling, billingItems, onApplyDiscount }) {
 // ─── Payment Summary Panel ───
 
 function PaymentSummaryPanel({ selectedBilling, billingItems, getTotal, getBalance }) {
-  const summaryOtaPayer = getOtaPayer(selectedBilling?.reservation?.source);
+  const summaryOtaPayer = getOtaPayer(selectedBilling?.reservation?.source, selectedBilling?.reservation?.ota_payment);
   const roomItems = billingItems.filter(i => i.item_type === 'room_charge');
   const restItems = billingItems.filter(i => i.item_type === 'restaurant');
   const otherItems = billingItems.filter(i => i.item_type !== 'room_charge' && i.item_type !== 'restaurant');

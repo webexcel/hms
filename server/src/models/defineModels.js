@@ -411,6 +411,12 @@ function defineTenantModels(sequelize) {
       defaultValue: false,
       comment: 'Complimentary stay: room, misc and extra bed billed at 0',
     },
+    ota_payment: {
+      type: DataTypes.STRING(20),
+      allowNull: true,
+      defaultValue: null,
+      comment: "OTA bookings: 'prepaid' (OTA collects, pays hotel later) or 'pay_at_hotel' (guest pays at desk)",
+    },
   }, {
     tableName: 'reservations',
     indexes: [

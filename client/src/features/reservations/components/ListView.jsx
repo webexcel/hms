@@ -1,7 +1,7 @@
 import dayjs from 'dayjs';
 import { formatDate, capitalize } from '../../../utils/formatters';
 import { getInitials, getStatusBadgeClass } from '../hooks/useReservations';
-import { getOtaPayer } from '../../../utils/otaPayer';
+import { getOtaPayer, getOtaName } from '../../../utils/otaPayer';
 
 export default function ListView({ reservations, loading, actionLoading, onAction, onRoomTransfer, onEditGuest, onNewGuest, currentPage, totalPages, onPageChange }) {
   if (loading) {
@@ -64,8 +64,13 @@ export default function ListView({ reservations, loading, actionLoading, onActio
                         <i className="bi bi-gift-fill me-1"></i>COMP
                       </span>
                     )}
-                    {getOtaPayer(res.source) && (() => {
-                      const payer = getOtaPayer(res.source);
+                    {getOtaName(res.source) && res.ota_payment === 'pay_at_hotel' && (
+                      <span title="OTA booking — guest pays at the hotel" style={{ marginLeft: 6, padding: '1px 8px', borderRadius: 10, fontSize: 11, fontWeight: 700, background: '#ffedd5', color: '#c2410c' }}>
+                        <i className="bi bi-cash-coin me-1"></i>{getOtaName(res.source)} · Pay at hotel
+                      </span>
+                    )}
+                    {getOtaPayer(res.source, res.ota_payment) && (() => {
+                      const payer = getOtaPayer(res.source, res.ota_payment);
                       const due = parseFloat(res.billing?.balance_due) || 0;
                       return (
                         <span title={`${payer} collects from the guest and pays the hotel`} style={{ marginLeft: 6, padding: '1px 8px', borderRadius: 10, fontSize: 11, fontWeight: 700, background: '#ede9fe', color: '#6d28d9' }}>

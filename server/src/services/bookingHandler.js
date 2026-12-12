@@ -117,6 +117,8 @@ async function processOtaBooking(db, webhookEvent) {
       total_amount: totalAmount,
       nights,
       source: channel.code,
+      // Prepaid via the OTA → balance is owed by the OTA; otherwise the guest pays at the hotel
+      ota_payment: booking.payment_mode === 'prepaid' ? 'prepaid' : 'pay_at_hotel',
       special_requests: booking.special_requests,
       status: 'confirmed',
       ota_booking_id: booking.ota_booking_id,

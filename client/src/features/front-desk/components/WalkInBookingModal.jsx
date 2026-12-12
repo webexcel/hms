@@ -2,6 +2,7 @@ import { Modal } from 'react-bootstrap';
 import { capitalize, formatCurrency } from '../../../utils/formatters';
 import { gstInclusiveRate, gstExclusiveRate } from '../hooks/useFrontDesk';
 import dayjs from 'dayjs';
+import { isOtaSource, OTA_PAYMENT_OPTIONS } from '../../../utils/otaPayer';
 
 /* ── palette ── */
 const P = {
@@ -456,6 +457,21 @@ export default function WalkInBookingModal({
                     placeholder="0" style={sInput}
                     title="OTA / travel-agent commission. Leave blank for direct/walk-in." />
                 </div>
+                {isOtaSource(bookingForm.source) && (
+                  <div className="col-8">
+                    <label style={sLabel}>OTA Payment</label>
+                    <select className="form-select form-select-sm" value={bookingForm.ota_payment || 'prepaid'}
+                      onChange={e => setBookingForm({ ...bookingForm, ota_payment: e.target.value })}
+                      style={{ ...sInput, fontWeight: 700, color: (bookingForm.ota_payment || 'prepaid') === 'prepaid' ? '#6d28d9' : '#c2410c' }}>
+                      {OTA_PAYMENT_OPTIONS.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
+                    </select>
+                    <div style={{ fontSize: 10, color: P.muted, marginTop: 3 }}>
+                      {(bookingForm.ota_payment || 'prepaid') === 'prepaid'
+                        ? 'OTA collected from the guest — balance shown as "Yet to pay from OTA"'
+                        : 'Guest pays at the front desk — collect before check-out'}
+                    </div>
+                  </div>
+                )}
               </div>
             </div>
 

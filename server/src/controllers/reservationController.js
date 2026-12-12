@@ -3,6 +3,7 @@ const dayjs = require('dayjs');
 const { getPagination, getPagingData } = require('../utils/pagination');
 const { recalculateBillingTotals, createEmptyBilling, createReservationBillingItems } = require('../utils/billingUtils');
 const { getDueCheckout, STAY_POLICY_TEXT } = require('../utils/stayTimes');
+const OTA_PAYMENT_MODES = ['prepaid', 'pay_at_hotel'];
 // OTA inventory sync disabled — not using channel manager currently
 // const inventorySync = require('../services/inventorySync');
 const inventorySync = { handleInventoryChange: () => Promise.resolve() };
@@ -129,8 +130,11 @@ const create = async (req, res, next) => {
       rooms, // group booking: array of { room_id, rate_per_night, adults, children }
       discount_type: rawDiscountType, discount_value: rawDiscountValue, discount_reason: rawDiscountReason,
       is_complimentary: rawIsComp, complimentary_reason: rawCompReason,
+      ota_payment: rawOtaPayment,
       ...rest
     } = req.body;
+    // OTA bookings: who collects the money — 'prepaid' (OTA) or 'pay_at_hotel' (guest at desk)
+    const otaPayment = OTA_PAYMENT_MODES.includes(rawOtaPayment) ? rawOtaPayment : null;
 
     const bookingType = rawBookingType || 'nightly';
     const isHourly = bookingType === 'hourly';
@@ -298,6 +302,7 @@ const create = async (req, res, next) => {
               discount_reason: rawDiscountReason || null,
             } : {}),
             ...compFields,
+            ota_payment: otaPayment,
           }, { transaction: t });
 
           // Mark room as reserved if check-in is today or earlier
@@ -445,6 +450,7 @@ const create = async (req, res, next) => {
         discount_reason: rawDiscountReason || null,
       } : {}),
       ...compFields,
+      ota_payment: otaPayment,
     });
 
     // Only mark room as reserved if check-in is today or earlier
@@ -606,6 +612,9 @@ const update = async (req, res, next) => {
     }
 
     const { complimentary_reason: updCompReason, ...updBody } = req.body;
+    if (updBody.ota_payment !== undefined && updBody.ota_payment !== null && !OTA_PAYMENT_MODES.includes(updBody.ota_payment)) {
+      delete updBody.ota_payment;
+    }
     const compUpdate = {};
     if (!isHourlyRes) {
       compUpdate.is_complimentary = updIsComp;
@@ -1150,6 +1159,31 @@ const cancel = async (req, res, next) => {
     result.advance_paid_amount = advancePaid;
     result.deduction = Math.round((advancePaid - refundAmount) * 100) / 100;
     res.json(result);
+  } catch (error) {
+    next(error);
+  }
+};
+
+// PATCH /:id/ota-payment — switch an OTA booking between prepaid and pay-at-hotel
+const setOtaPayment = async (req, res, next) => {
+  try {
+    const { Reservation } = req.db;
+    const { ota_payment } = req.body;
+    if (!OTA_PAYMENT_MODES.includes(ota_payment)) {
+      return res.status(400).json({ message: "ota_payment must be 'prepaid' or 'pay_at_hotel'" });
+    }
+    const reservation = await Reservation.findByPk(req.params.id);
+    if (!reservation) return res.status(404).json({ message: 'Reservation not found' });
+    const old = reservation.ota_payment;
+    await reservation.update({ ota_payment });
+    if (req.db.AuditLog) {
+      await logAudit(req.db.AuditLog, {
+        action: 'update', entity_type: 'Reservation', entity_id: reservation.id,
+        user_id: req.user?.id, ip_address: req.ip,
+        old_values: { ota_payment: old }, new_values: { ota_payment },
+      });
+    }
+    res.json({ id: reservation.id, ota_payment });
   } catch (error) {
     next(error);
   }
@@ -2201,6 +2235,7 @@ const checkOutSummaryPdf = async (req, res, next) => {
 };
 
 module.exports = {
+  setOtaPayment,
   list,
   create,
   getById,

@@ -27,6 +27,7 @@ router.get('/:id', reservationController.getById);
 // POST/PUT routes - restricted to admin, manager, front_desk
 router.post('/', authorize('admin', 'manager', 'front_desk'), validateBody(createReservationSchema), reservationController.create);
 router.put('/:id', authorize('admin', 'manager', 'front_desk'), reservationController.update);
+router.patch('/:id/ota-payment', authorize('admin', 'manager', 'front_desk'), reservationController.setOtaPayment);
 router.put('/:id/check-in', authorize('admin', 'manager', 'front_desk'), reservationController.checkIn);
 router.put('/:id/check-out', authorize('admin', 'manager', 'front_desk'), validateBody(checkOutSchema), reservationController.checkOut);
 router.put('/:id/room-transfer', authorize('admin', 'manager', 'front_desk'), validateBody(roomTransferSchema), reservationController.roomTransfer);
