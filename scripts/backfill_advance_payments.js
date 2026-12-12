@@ -17,7 +17,8 @@
  *  • Missing amount = advance_paid − payments already noted as "Advance" on the reservation's bill.
  *    Group bookings are compared as a whole (all rooms' advances vs all rooms' advance /
  *    "Group payment split" payments); a missing amount goes on the primary room's bill.
- *  • Reservations with no bill yet are skipped: check-in creates the bill and records the advance.
+ *  • Reservations with no bill yet (booked, not checked in) get an empty bill created now, the same
+ *    way the app does since the fix; check-in then fills it in without recording the advance twice.
  *  • Bills already fully paid are skipped and listed — check those by hand.
  *  • The payment is dated at the reservation's booking time, so it lands in the past in the
  *    Cash Ledger and does NOT change the current shift's Format A (unless booked after the last close).
@@ -52,7 +53,7 @@ const r2 = n => Math.round(n * 100) / 100;
   });
 
   const [rows] = await db.query(`
-    SELECT r.id, r.reservation_number, r.status, r.advance_paid, r.created_at, r.group_id, r.is_group_primary,
+    SELECT r.id, r.reservation_number, r.status, r.advance_paid, r.created_at, r.group_id, r.is_group_primary, r.guest_id,
            rm.room_number, CONCAT(g.first_name, ' ', COALESCE(g.last_name, '')) AS guest,
            b.id AS billing_id, b.grand_total, b.paid_amount,
            COALESCE((SELECT SUM(p.amount) FROM payments p
@@ -85,12 +86,12 @@ const r2 = n => Math.round(n * 100) / 100;
   });
   units.sort((a, b) => a.id - b.id);
 
-  const todo = [], noBill = [], fullyPaid = [];
+  const todo = [], fullyPaid = [];
   for (const r of units) {
     const missing = r2((parseFloat(r.advance_paid) || 0) - (parseFloat(r.recorded) || 0));
     if (missing <= 0) continue;
     const item = { ...r, missing };
-    if (!r.billing_id) noBill.push(item);
+    if (!r.billing_id) todo.push(item);
     else if (parseFloat(r.grand_total) > 0 && parseFloat(r.paid_amount) >= parseFloat(r.grand_total)) fullyPaid.push(item);
     else todo.push(item);
   }
@@ -99,15 +100,24 @@ const r2 = n => Math.round(n * 100) / 100;
 
   console.log(`\nDatabase: ${DB}   Mode: ${APPLY ? 'APPLY' : 'DRY RUN (nothing is changed)'}\n`);
   console.log(`Will record as payment (${todo.length}):`);
-  todo.forEach(r => console.log(line(r) + `  → ${methodFor[r.id] || 'cash'}`));
-  console.log(`\nSkipped — no bill yet, check-in will record it (${noBill.length}):`);
-  noBill.forEach(r => console.log(line(r)));
+  todo.forEach(r => console.log(line(r) + `  → ${methodFor[r.id] || 'cash'}${r.billing_id ? '' : '  (new bill)'}`));
   console.log(`\nSkipped — bill already fully paid, check by hand (${fullyPaid.length}):`);
   fullyPaid.forEach(r => console.log(line(r)));
 
   if (APPLY && todo.length) {
     for (const r of todo) {
       const method = methodFor[r.id] || 'cash';
+      if (!r.billing_id) {
+        const [ins] = await db.query(
+          `INSERT INTO billings (reservation_id, guest_id, invoice_number, subtotal, cgst_amount, sgst_amount,
+             grand_total, paid_amount, balance_due, payment_status, created_at, updated_at)
+           VALUES (?, ?, ?, 0, 0, 0, 0, 0, 0, 'unpaid', NOW(), NOW())`,
+          [r.id, r.guest_id, `INV-${Date.now()}-${r.id}`]
+        );
+        r.billing_id = ins.insertId;
+        r.paid_amount = 0;
+        r.grand_total = 0;
+      }
       await db.query(
         `INSERT INTO payments (billing_id, amount, payment_type, payment_method, payment_date, notes, created_at, updated_at)
          VALUES (?, ?, 'payment', ?, ?, 'Advance / Deposit (backfilled)', ?, ?)`,
@@ -120,7 +130,7 @@ const r2 = n => Math.round(n * 100) / 100;
         await db.query('UPDATE billings SET paid_amount = ?, balance_due = ?, payment_status = ? WHERE id = ?',
           [paid, r2(total - paid), status, r.billing_id]);
       } else {
-        await db.query('UPDATE billings SET paid_amount = ? WHERE id = ?', [paid, r.billing_id]);
+        await db.query("UPDATE billings SET paid_amount = ?, payment_status = 'partial' WHERE id = ?", [paid, r.billing_id]);
       }
     }
     console.log(`\nDone — ${todo.length} payment(s) recorded.`);
