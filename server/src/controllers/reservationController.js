@@ -125,11 +125,20 @@ const create = async (req, res, next) => {
       guests_count, send_confirmation, collect_advance, payment_mode, guest_name,
       rooms, // group booking: array of { room_id, rate_per_night, adults, children }
       discount_type: rawDiscountType, discount_value: rawDiscountValue, discount_reason: rawDiscountReason,
+      is_complimentary: rawIsComp, complimentary_reason: rawCompReason,
       ...rest
     } = req.body;
 
     const bookingType = rawBookingType || 'nightly';
     const isHourly = bookingType === 'hourly';
+    // Complimentary stay (nightly only): room/misc/extra bed at ₹0, no OM discount
+    const isComp = !isHourly && (rawIsComp === true || rawIsComp === 'true');
+    const compFields = isComp ? {
+      is_complimentary: true,
+      discount_type: null,
+      discount_value: null,
+      discount_reason: ('Complimentary' + (rawCompReason && String(rawCompReason).trim() ? `: ${String(rawCompReason).trim()}` : '')).slice(0, 255),
+    } : {};
 
     // Resolve dates (accept both field name conventions)
     const resolvedCheckIn = check_in_date || check_in;
@@ -220,14 +229,14 @@ const create = async (req, res, next) => {
         for (let i = 0; i < rooms.length; i++) {
           const r = rooms[i];
           const roomObj = await Room.findByPk(r.room_id, { transaction: t });
-          const finalRate = parseFloat(r.rate_per_night) || roomObj.base_rate || 0;
+          const finalRate = isComp ? 0 : (parseFloat(r.rate_per_night) || parseFloat(roomObj.base_rate) || 0);
           const grpExtraBeds = parseInt(r.extra_beds || rest.extra_beds) || 0;
-          const grpExtraBedCharge = grpExtraBeds > 0 ? (parseFloat(roomObj.extra_bed_charge) || 0) : 0;
+          const grpExtraBedCharge = (grpExtraBeds > 0 && !isComp) ? (parseFloat(roomObj.extra_bed_charge) || 0) : 0;
           const total_amount = nights * (finalRate + grpExtraBeds * grpExtraBedCharge);
           const reservation_number = 'RES-' + (baseTs + i);
 
           // Advance is only on the primary (first) reservation
-          const advancePaid = i === 0 ? (parseFloat(rest.advance_paid) || 0) : 0;
+          const advancePaid = (i === 0 && !isComp) ? (parseFloat(rest.advance_paid) || 0) : 0;
 
           // Hourly group support
           let finalHourlyRate = null;
@@ -285,6 +294,7 @@ const create = async (req, res, next) => {
               discount_value: Number(rawDiscountValue),
               discount_reason: rawDiscountReason || null,
             } : {}),
+            ...compFields,
           }, { transaction: t });
 
           // Mark room as reserved if check-in is today or earlier
@@ -370,7 +380,7 @@ const create = async (req, res, next) => {
 
     // Extra bed handling
     const extraBeds = parseInt(rest.extra_beds) || 0;
-    const extraBedCharge = extraBeds > 0 ? (parseFloat(room.extra_bed_charge) || 0) : 0;
+    const extraBedCharge = (extraBeds > 0 && !isComp) ? (parseFloat(room.extra_bed_charge) || 0) : 0;
 
     let finalRate, total_amount, finalHourlyRate;
     if (isHourly) {
@@ -379,7 +389,9 @@ const create = async (req, res, next) => {
       finalRate = 0; // rate_per_night not applicable
     } else {
       // Auto-select rate based on adults count if explicit rate not given
-      if (rate_per_night) {
+      if (isComp) {
+        finalRate = 0;
+      } else if (rate_per_night) {
         finalRate = parseFloat(rate_per_night);
       } else {
         const adultsCount = parseInt(rest.adults) || 1;
@@ -392,13 +404,13 @@ const create = async (req, res, next) => {
       finalHourlyRate = null;
     }
 
-    if (rawDiscountValue && Number(rawDiscountValue) > 0) {
+    if (!isComp && rawDiscountValue && Number(rawDiscountValue) > 0) {
       total_amount = Math.max(0, total_amount - Number(rawDiscountValue));
     }
 
     const reservation_number = 'RES-' + Date.now();
 
-    const advancePaid = parseFloat(rest.advance_paid) || 0;
+    const advancePaid = isComp ? 0 : (parseFloat(rest.advance_paid) || 0);
 
     const reservation = await Reservation.create({
       reservation_number,
@@ -429,6 +441,7 @@ const create = async (req, res, next) => {
         discount_value: Number(rawDiscountValue),
         discount_reason: rawDiscountReason || null,
       } : {}),
+      ...compFields,
     });
 
     // Only mark room as reserved if check-in is today or earlier
@@ -549,7 +562,14 @@ const update = async (req, res, next) => {
     // Recalculate total if dates or rate changed
     const check_in_date = req.body.check_in_date || reservation.check_in_date;
     const check_out_date = req.body.check_out_date || reservation.check_out_date;
-    const rate_per_night = req.body.rate_per_night || reservation.rate_per_night;
+    // Complimentary flag may be toggled on edit (nightly only); a comp stay is always ₹0
+    const updIsComp = !isHourlyRes && (req.body.is_complimentary !== undefined
+      ? (req.body.is_complimentary === true || req.body.is_complimentary === 'true')
+      : !!reservation.is_complimentary);
+    const rawUpdRate = req.body.rate_per_night;
+    const rate_per_night = updIsComp ? 0 : parseFloat(
+      rawUpdRate !== undefined && rawUpdRate !== null && rawUpdRate !== '' ? rawUpdRate : reservation.rate_per_night
+    ) || 0;
     const room_id = req.body.room_id || reservation.room_id;
 
     const checkIn = dayjs(check_in_date);
@@ -576,13 +596,32 @@ const update = async (req, res, next) => {
       total_amount = resolveHourlyRate(roomForRate, hours, req.body.hourly_rate);
     } else {
       const updExtraBeds = parseInt(req.body.extra_beds ?? reservation.extra_beds) || 0;
-      const updExtraBedCharge = parseFloat(req.body.extra_bed_charge ?? reservation.extra_bed_charge) || 0;
+      const updExtraBedCharge = updIsComp ? 0 : (parseFloat(req.body.extra_bed_charge ?? reservation.extra_bed_charge) || 0);
       total_amount = nights * (rate_per_night + updExtraBeds * updExtraBedCharge);
+    }
+
+    const { complimentary_reason: updCompReason, ...updBody } = req.body;
+    const compUpdate = {};
+    if (!isHourlyRes) {
+      compUpdate.is_complimentary = updIsComp;
+      compUpdate.rate_per_night = rate_per_night;
+      if (updIsComp) {
+        compUpdate.extra_bed_charge = 0;
+        compUpdate.discount_type = null;
+        compUpdate.discount_value = null;
+        if (!reservation.is_complimentary || updCompReason !== undefined) {
+          const r = String(updCompReason || '').trim();
+          compUpdate.discount_reason = ('Complimentary' + (r ? `: ${r}` : '')).slice(0, 255);
+        }
+      } else if (reservation.is_complimentary) {
+        compUpdate.discount_reason = null; // no longer complimentary
+      }
     }
 
     const previousGuestId = reservation.guest_id;
     await reservation.update({
-      ...req.body,
+      ...updBody,
+      ...compUpdate,
       nights,
       total_amount,
     });
@@ -676,6 +715,7 @@ const checkIn = async (req, res, next) => {
       const extraBedCharge = parseFloat(reservation.extra_bed_charge) || 0;
       rateAdjustmentUpdate.rate_per_night = adjustedRate;
       rateAdjustmentUpdate.total_amount = nights * (adjustedRate + extraBeds * extraBedCharge);
+      if (reservation.is_complimentary) rateAdjustmentUpdate.is_complimentary = false;
       if (req.body.rate_reason) {
         rateAdjustmentUpdate.discount_reason = `OM Rate Adjustment: ${req.body.rate_reason}`;
       }
@@ -1620,6 +1660,7 @@ const roomTransfer = async (req, res, next) => {
     const oldRoomNumber = oldRoom.room_number;
     const oldRoomId = oldRoom.id;
     const oldRate = parseFloat(reservation.rate_per_night);
+    const adjustRate = !!adjust_rate && !reservation.is_complimentary;
 
     // 1. Free the old room → send to cleaning
     await oldRoom.update({ status: 'cleaning', cleanliness_status: 'dirty' }, { transaction: t });
@@ -1639,8 +1680,8 @@ const roomTransfer = async (req, res, next) => {
     // 3. Update reservation with new room
     const updateData = { room_id: newRoom.id };
 
-    // Optionally adjust rate to new room's base rate
-    if (adjust_rate) {
+    // Optionally adjust rate to new room's base rate (complimentary stays stay at ₹0)
+    if (adjustRate) {
       const trNights = reservation.nights || dayjs(reservation.check_out_date).diff(dayjs(reservation.check_in_date), 'day') || 1;
       const trExtraBeds = parseInt(reservation.extra_beds) || 0;
       const trExtraBedCharge = parseFloat(reservation.extra_bed_charge) || 0;
@@ -1651,7 +1692,7 @@ const roomTransfer = async (req, res, next) => {
     await reservation.update(updateData, { transaction: t });
 
     // 4. Add transfer audit item + recalculate billing
-    const newRate = adjust_rate ? parseFloat(newRoom.base_rate) : oldRate;
+    const newRate = adjustRate ? parseFloat(newRoom.base_rate) : oldRate;
     if (reservation.billing) {
       // Record the transfer as a billing item (zero-cost audit trail)
       await BillingItem.create({
@@ -1666,7 +1707,7 @@ const roomTransfer = async (req, res, next) => {
       }, { transaction: t });
 
       // Update room charge billing item if rate adjusted
-      if (adjust_rate) {
+      if (adjustRate) {
         const nights = reservation.nights || dayjs(reservation.check_out_date).diff(dayjs(reservation.check_in_date), 'day') || 1;
         const roomSubtotal = nights * newRate;
         const roomChargeItem = await BillingItem.findOne({

@@ -36,10 +36,12 @@ export default function WalkInBookingModal({
   includeBreakfast, setIncludeBreakfast, includeDinner, setIncludeDinner, showMealDiscount,
   bookingDiscount, setBookingDiscount, bookingDiscountType, setBookingDiscountType,
   bookingDiscountValue, setBookingDiscountValue, bookingDiscountReason, setBookingDiscountReason,
+  complimentary, setComplimentary, compReason, setCompReason,
   bookingSubmitting, handleCreateBooking,
   getHourlyTotal, getHourlyRate, availableRoomsForGroup, toggleGroupRoom, calcOmDiscount,
 }) {
   const isHourly = bookingType === 'hourly';
+  const isComp = complimentary && !isHourly;
   const accentColor = isHourly ? P.hourly : P.teal;
   const accentBg = isHourly ? P.hourlyLight : P.tealLight;
 
@@ -443,9 +445,9 @@ export default function WalkInBookingModal({
                 </div>
                 <div className="col-4">
                   <label style={sLabel}>Advance (₹)</label>
-                  <input type="number" className="form-control form-control-sm" min="0" value={bookingForm.advance_amount}
+                  <input type="number" className="form-control form-control-sm" min="0" value={isComp ? '' : bookingForm.advance_amount}
                     onChange={e => setBookingForm({ ...bookingForm, advance_amount: e.target.value })}
-                    placeholder="0" style={sInput} />
+                    placeholder={isComp ? 'Comp' : '0'} style={sInput} disabled={isComp} />
                 </div>
                 <div className="col-4">
                   <label style={sLabel}>Commission (₹)</label>
@@ -531,6 +533,38 @@ export default function WalkInBookingModal({
             </div>
             )}
 
+            {/* Complimentary */}
+            <div style={{ padding: '14px 18px', borderBottom: `1px solid ${P.border}`, background: isComp ? '#ecfdf5' : undefined }}>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                <span style={{ fontSize: 10, fontWeight: 700, color: isComp ? P.green : P.muted, letterSpacing: 1.2, textTransform: 'uppercase' }}>
+                  <i className="bi bi-gift-fill me-1"></i>Complimentary (₹0)
+                </span>
+                <div className="form-check form-switch mb-0">
+                  <input className="form-check-input" type="checkbox" checked={isComp}
+                    onChange={e => {
+                      setComplimentary(e.target.checked);
+                      if (e.target.checked) setBookingDiscount(false); else setCompReason('');
+                    }}
+                    style={{ cursor: 'pointer' }} disabled={isHourly} />
+                </div>
+              </div>
+              {isHourly && (
+                <div style={{ fontSize: 10, color: P.muted, marginTop: 4 }}>
+                  <i className="bi bi-info-circle me-1"></i>Not available for short-stay bookings
+                </div>
+              )}
+              {isComp && (
+                <div style={{ marginTop: 10 }}>
+                  <input type="text" className="form-control form-control-sm" maxLength={200}
+                    value={compReason} onChange={e => setCompReason(e.target.value)}
+                    placeholder="Reason / approved by (e.g. MD guest)" style={{ ...sInput, fontSize: 11 }} />
+                  <div style={{ fontSize: 10, color: P.green, marginTop: 6 }}>
+                    <i className="bi bi-info-circle me-1"></i>Room, misc &amp; extra bed billed at ₹0. Restaurant and other charges are still billed.
+                  </div>
+                </div>
+              )}
+            </div>
+
             {/* OM Discount */}
             <div style={{ padding: '14px 18px', borderBottom: `1px solid ${P.border}` }}>
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
@@ -540,7 +574,7 @@ export default function WalkInBookingModal({
                 <div className="form-check form-switch mb-0">
                   <input className="form-check-input" type="checkbox" checked={bookingDiscount}
                     onChange={e => setBookingDiscount(e.target.checked)} style={{ cursor: 'pointer' }}
-                    disabled={bookingType === 'hourly'} />
+                    disabled={bookingType === 'hourly' || isComp} />
                 </div>
               </div>
               {bookingType === 'hourly' && (
@@ -548,7 +582,7 @@ export default function WalkInBookingModal({
                   <i className="bi bi-info-circle me-1"></i>OM discount not available for short-stay bookings
                 </div>
               )}
-              {bookingDiscount && bookingType !== 'hourly' && (
+              {bookingDiscount && bookingType !== 'hourly' && !isComp && (
                 <div style={{ marginTop: 10 }}>
                   <div className="row g-2">
                     <div className="col-6">
@@ -612,12 +646,12 @@ export default function WalkInBookingModal({
                   });
                   const totalMeal = mealPerNight * nights * selectedGroupRooms.length;
                   const subtotalWithMeal = groupTotal + totalMeal;
-                  const discountAmt = isHourly ? 0 : calcOmDiscount(subtotalWithMeal);
+                  const discountAmt = isHourly ? 0 : isComp ? subtotalWithMeal : calcOmDiscount(subtotalWithMeal);
                   const total = Math.max(0, subtotalWithMeal - discountAmt);
-                  const advance = Number(bookingForm.advance_amount) || 0;
+                  const advance = isComp ? 0 : (Number(bookingForm.advance_amount) || 0);
                   const commission = Number(bookingForm.commission) || 0;
                   const balance = total - advance - commission;
-                  return <SummaryContent {...{ roomLines, groupTotal, totalMeal, discountAmt, advance, commission, balance, nights, isHourly, expectedHours, bookingDiscountType, bookingDiscountValue, isGroupBooking: true, selectedGroupRooms, mealPlan, bookingForm, P, accentColor }} />;
+                  return <SummaryContent {...{ isComp, roomLines, groupTotal, totalMeal, discountAmt, advance, commission, balance, nights, isHourly, expectedHours, bookingDiscountType, bookingDiscountValue, isGroupBooking: true, selectedGroupRooms, mealPlan, bookingForm, P, accentColor }} />;
                 }
 
                 // ── HOURLY SUMMARY ──
@@ -663,12 +697,12 @@ export default function WalkInBookingModal({
                 // Meal discount stays limited to misc; OM discount is on the overall price
                 if (mealDiscAmt > miscCap) mealDiscAmt = miscCap;
                 const omDiscAmt = calcOmDiscount(Math.max(0, subtotalWithMeal - mealDiscAmt));
-                const discountAmt = mealDiscAmt + omDiscAmt;
+                const discountAmt = isComp ? subtotalWithMeal : mealDiscAmt + omDiscAmt;
                 const total = Math.max(0, subtotalWithMeal - discountAmt);
-                const advance = Number(bookingForm.advance_amount) || 0;
+                const advance = isComp ? 0 : (Number(bookingForm.advance_amount) || 0);
                 const commission = Number(bookingForm.commission) || 0;
                 const balance = total - advance - commission;
-                return <SummaryContent {...{ nights, rateInclGst, totalInclGst, extraBedTotal, extraBeds, totalMeal, totalMisc, discountAmt, advance, commission, balance, mealPlan, bookingForm, bookingDiscountType, bookingDiscountValue, isHourly: false, P, accentColor }} />;
+                return <SummaryContent {...{ isComp, nights, rateInclGst, totalInclGst, extraBedTotal, extraBeds, totalMeal, totalMisc, discountAmt, advance, commission, balance, mealPlan, bookingForm, bookingDiscountType, bookingDiscountValue, isHourly: false, P, accentColor }} />;
               })() : (
                 <div style={{ textAlign: 'center', color: P.light, padding: '40px 0', fontSize: 13 }}>
                   <i className="bi bi-calendar3 d-block mb-2" style={{ fontSize: 22 }}></i>
@@ -719,7 +753,7 @@ function SummaryContent({
   nights, rateInclGst, totalInclGst, extraBedTotal, extraBeds, totalMeal, totalMisc,
   discountAmt, advance, commission, balance, isHourly, expectedHours, mealPlan, bookingForm,
   bookingDiscountType, bookingDiscountValue, roomLines, groupTotal, isGroupBooking, selectedGroupRooms,
-  P, accentColor,
+  P, accentColor, isComp,
 }) {
   const lineStyle = { display: 'flex', justifyContent: 'space-between', padding: '8px 0', borderBottom: `1px solid ${P.border}`, fontSize: 12 };
 
@@ -799,10 +833,12 @@ function SummaryContent({
         )}
         {discountAmt > 0 && (
           <div style={lineStyle}>
-            <span style={{ color: P.danger, fontWeight: 600, fontSize: 11 }}>
-              <i className="bi bi-tag-fill me-1"></i>Discount {bookingDiscountType === 'percentage' ? `(${bookingDiscountValue}%)` : ''}
+            <span style={{ color: isComp ? P.green : P.danger, fontWeight: 600, fontSize: 11 }}>
+              {isComp
+                ? <><i className="bi bi-gift-fill me-1"></i>Complimentary</>
+                : <><i className="bi bi-tag-fill me-1"></i>Discount {bookingDiscountType === 'percentage' ? `(${bookingDiscountValue}%)` : ''}</>}
             </span>
-            <span style={{ fontWeight: 700, color: P.danger }}>-{formatCurrency(discountAmt)}</span>
+            <span style={{ fontWeight: 700, color: isComp ? P.green : P.danger }}>-{formatCurrency(discountAmt)}</span>
           </div>
         )}
         {advance > 0 && (

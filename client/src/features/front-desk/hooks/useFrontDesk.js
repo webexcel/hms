@@ -127,6 +127,8 @@ export default function useFrontDesk() {
   const [bookingDiscountType, setBookingDiscountType] = useState('percentage');
   const [bookingDiscountValue, setBookingDiscountValue] = useState('');
   const [bookingDiscountReason, setBookingDiscountReason] = useState('');
+  const [complimentary, setComplimentary] = useState(false);
+  const [compReason, setCompReason] = useState('');
 
 
   // Meal plan state
@@ -172,6 +174,8 @@ export default function useFrontDesk() {
     setBookingDiscountType('percentage');
     setBookingDiscountValue('');
     setBookingDiscountReason('');
+    setComplimentary(false);
+    setCompReason('');
     setMealPlan('none');
     setIncludeBreakfast(true);
     setIncludeDinner(true);
@@ -233,6 +237,7 @@ export default function useFrontDesk() {
   // OM discount on the overall price (incl. GST). `base` = total after any meal discount.
   // Returns the rupee amount off, capped to the total. Short-stay bookings get no OM discount.
   const calcOmDiscount = (base) => {
+    if (complimentary && bookingType !== 'hourly') return 0;
     if (!bookingDiscount || !bookingDiscountValue || Number(bookingDiscountValue) <= 0 || base <= 0) return 0;
     const v = Number(bookingDiscountValue);
     const amt = bookingDiscountType === 'percentage' ? base * (Math.min(100, v) / 100) : v;
@@ -241,6 +246,7 @@ export default function useFrontDesk() {
 
   const createReservationData = () => {
     const isHourly = bookingType === 'hourly';
+    const isComp = complimentary && !isHourly;
     const baseRate = Number(bookingForm.rate_per_night) || selectedRoom.base_rate;
     const specialReqs = [bookingForm.special_requests, isHourly ? `Short Stay: ${expectedHours}h` : ''].filter(Boolean).join(' | ');
 
@@ -257,16 +263,17 @@ export default function useFrontDesk() {
       children: bookingForm.children,
       source: bookingForm.source,
       payment_mode: bookingForm.payment_mode,
-      advance_paid: bookingForm.advance_amount ? Number(bookingForm.advance_amount) : 0,
+      advance_paid: !isComp && bookingForm.advance_amount ? Number(bookingForm.advance_amount) : 0,
       ...(bookingForm.commission !== '' && Number(bookingForm.commission) >= 0
         ? { ota_commission: Number(bookingForm.commission) }
         : {}),
       special_requests: specialReqs,
       meal_plan: mealPlan,
       ...(extraBeds > 0 && !isHourly ? { extra_beds: extraBeds, extra_bed_charge: parseFloat(selectedRoom?.extra_bed_charge) || 0 } : {}),
+      ...(isComp ? { is_complimentary: true, complimentary_reason: compReason.trim() } : {}),
       // Auto-discount for unchecked BF/Dinner (deducted from misc)
       ...(() => {
-        if (isHourly) return {};
+        if (isHourly || isComp) return {};
         // Calculate meal discount from unchecked BF/Dinner
         const adults = parseInt(bookingForm.adults) || 1;
         const nights = (() => {
@@ -318,7 +325,7 @@ export default function useFrontDesk() {
         rooms: selectedGroupRooms.map(r => {
           const rate = isHourly
             ? getHourlyRate(r)
-            : (parseFloat(r.base_rate) || 0);
+            : isComp ? 0 : (parseFloat(r.base_rate) || 0);
           return {
             room_id: r.room_id,
             rate_per_night: isHourly ? 0 : Math.round(rate * 100) / 100,
@@ -342,7 +349,7 @@ export default function useFrontDesk() {
     return {
       ...base,
       room_id: selectedRoom.id,
-      rate_per_night: Math.round(baseRate * 100) / 100,
+      rate_per_night: isComp ? 0 : Math.round(baseRate * 100) / 100,
     };
   };
 
@@ -841,6 +848,7 @@ export default function useFrontDesk() {
     bookingDiscountType, setBookingDiscountType,
     bookingDiscountValue, setBookingDiscountValue,
     bookingDiscountReason, setBookingDiscountReason,
+    complimentary, setComplimentary, compReason, setCompReason,
     // Meal plan state
     mealPlan, setMealPlan,
     mealRates, setMealRates,

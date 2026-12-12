@@ -405,6 +405,12 @@ function defineTenantModels(sequelize) {
       defaultValue: null,
       comment: 'Reason for OM discount',
     },
+    is_complimentary: {
+      type: DataTypes.BOOLEAN,
+      allowNull: false,
+      defaultValue: false,
+      comment: 'Complimentary stay: room, misc and extra bed billed at 0',
+    },
   }, {
     tableName: 'reservations',
     indexes: [

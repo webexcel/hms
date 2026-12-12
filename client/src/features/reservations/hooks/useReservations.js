@@ -120,6 +120,8 @@ export default function useReservations() {
   const [omDiscountType, setOmDiscountType] = useState('percentage');
   const [omDiscountValue, setOmDiscountValue] = useState('');
   const [omDiscountReason, setOmDiscountReason] = useState('');
+  const [complimentary, setComplimentary] = useState(false);
+  const [compReason, setCompReason] = useState('');
   const [mealPlan, setMealPlan] = useState('both');
   const [mealRates, setMealRates] = useState({ breakfast_rate: 250, dinner_rate: 400 });
 
@@ -329,6 +331,8 @@ export default function useReservations() {
     setOmDiscountType('percentage');
     setOmDiscountValue('');
     setOmDiscountReason('');
+    setComplimentary(false);
+    setCompReason('');
     setBookingType('nightly');
     setExpectedHours(2);
     setExtraBeds(0);
@@ -350,6 +354,8 @@ export default function useReservations() {
     setOmDiscountType('percentage');
     setOmDiscountValue('');
     setOmDiscountReason('');
+    setComplimentary(false);
+    setCompReason('');
     setBookingType('nightly');
     setExpectedHours(3);
   };
@@ -445,7 +451,10 @@ export default function useReservations() {
     }
     if (omDiscountAmount > omDiscountBase) omDiscountAmount = omDiscountBase;
   }
-  const grandTotal = grandTotalWithExtras - omDiscountAmount;
+  // Complimentary stay (nightly only): everything at ₹0, replaces any OM discount
+  const isComplimentary = complimentary && !isHourlyBooking;
+  if (isComplimentary) omDiscountAmount = 0;
+  const grandTotal = isComplimentary ? 0 : grandTotalWithExtras - omDiscountAmount;
 
   const handleFormSubmit = async (e) => {
     if (e) e.preventDefault();
@@ -460,7 +469,9 @@ export default function useReservations() {
 
       // Build discount note for special_requests
       let discountNote = '';
-      if (omDiscount && omDiscountValue && Number(omDiscountValue) > 0) {
+      if (isComplimentary) {
+        discountNote = `Complimentary${compReason.trim() ? ` (${compReason.trim()})` : ''}`;
+      } else if (omDiscount && omDiscountValue && Number(omDiscountValue) > 0) {
         discountNote = omDiscountType === 'percentage'
           ? `OM Discount: ${omDiscountValue}%`
           : `OM Discount: ₹${omDiscountValue}`;
@@ -480,7 +491,7 @@ export default function useReservations() {
       }
 
       const isHourly = bookingType === 'hourly';
-      const advanceAmount = formData.collect_advance && formData.advance_amount ? Number(formData.advance_amount) : 0;
+      const advanceAmount = !isComplimentary && formData.collect_advance && formData.advance_amount ? Number(formData.advance_amount) : 0;
 
       const baseSubmitData = {
         first_name: formData.first_name,
@@ -498,6 +509,7 @@ export default function useReservations() {
         ...(isHourly ? { expected_hours: expectedHours } : {}),
         ...(extraBeds > 0 && !isHourly ? { extra_beds: extraBeds } : {}),
         ...(advanceAmount > 0 ? { advance_paid: advanceAmount, payment_mode: formData.advance_method || 'upi' } : {}),
+        ...(isComplimentary ? { is_complimentary: true, complimentary_reason: compReason.trim() } : {}),
       };
 
       if (editingId) {
@@ -510,7 +522,9 @@ export default function useReservations() {
             let rate = isHourly
               ? (parseFloat(r.hourly_rate) || Math.round((r.rate || 0) * 0.35))
               : r.rate;
-            if (!isHourly && omDiscount && omDiscountValue && Number(omDiscountValue) > 0) {
+            if (isComplimentary) {
+              rate = 0;
+            } else if (!isHourly && omDiscount && omDiscountValue && Number(omDiscountValue) > 0) {
               if (omDiscountType === 'percentage') {
                 rate = rate * (1 - Math.min(100, Number(omDiscountValue)) / 100);
               } else {
@@ -533,7 +547,7 @@ export default function useReservations() {
         const submitData = {
           ...baseSubmitData,
           room_type: formData.room_type,
-          rate_per_night: isHourly ? 0 : effectiveRate,
+          rate_per_night: (isHourly || isComplimentary) ? 0 : effectiveRate,
           ...(selectedSingleRoom ? { room_id: selectedSingleRoom.id } : {}),
         };
         const res = await api.post('/reservations', submitData);
@@ -759,6 +773,7 @@ export default function useReservations() {
     omDiscountType, setOmDiscountType,
     omDiscountValue, setOmDiscountValue,
     omDiscountReason, setOmDiscountReason,
+    complimentary, setComplimentary, compReason, setCompReason, isComplimentary,
 
     // Computed totals
     isHourlyBooking, nights, baseRate, rateInclGst,

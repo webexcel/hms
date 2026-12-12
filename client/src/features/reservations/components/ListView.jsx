@@ -58,6 +58,11 @@ export default function ListView({ reservations, loading, actionLoading, onActio
                         {occupancy.label}{res.extra_beds > 0 ? ` + ${res.extra_beds} Extra Bed${res.extra_beds > 1 ? 's' : ''}` : ''}
                       </span>
                     )}
+                    {res.is_complimentary && (
+                      <span title={res.discount_reason || 'Complimentary'} style={{ marginLeft: 6, padding: '1px 8px', borderRadius: 10, fontSize: 11, fontWeight: 700, background: '#d1fae5', color: '#047857' }}>
+                        <i className="bi bi-gift-fill me-1"></i>COMP
+                      </span>
+                    )}
                   </span>
                   {(res.guest_phone || res.guest?.phone) && (
                     <span><i className="bi bi-telephone"></i> {res.guest_phone || res.guest?.phone}</span>

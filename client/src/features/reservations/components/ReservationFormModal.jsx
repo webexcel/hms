@@ -105,6 +105,7 @@ export default function ReservationFormModal({
   mealPlan, setMealPlan, mealRates,
   omDiscount, setOmDiscount, omDiscountType, setOmDiscountType,
   omDiscountValue, setOmDiscountValue, omDiscountReason, setOmDiscountReason,
+  complimentary, setComplimentary, compReason, setCompReason, isComplimentary,
   isHourlyBooking, nights, baseRate, rateInclGst,
   hourlyTotalCalc, grandTotalBeforeDiscount, extraBedTotalCalc, totalMiscCalc,
   grandTotalWithExtras, omDiscountAmount, omDiscountBase, grandTotal,
@@ -630,7 +631,9 @@ export default function ReservationFormModal({
                         const totalMeal = mealPerNight * nights * selectedGroupRooms.length * (formData.adults || 2);
                         const groupGrandTotal = roomTotal + totalMeal;
                         let groupDiscountAmt = 0;
-                        if (omDiscount && omDiscountValue && Number(omDiscountValue) > 0) {
+                        if (isComplimentary) {
+                          groupDiscountAmt = groupGrandTotal;
+                        } else if (omDiscount && omDiscountValue && Number(omDiscountValue) > 0) {
                           groupDiscountAmt = omDiscountType === 'percentage'
                             ? Math.round(groupGrandTotal * (Number(omDiscountValue) / 100))
                             : Math.round(Number(omDiscountValue));
@@ -644,12 +647,12 @@ export default function ReservationFormModal({
                             </div>
                             {groupDiscountAmt > 0 && (
                               <>
-                                <div className="summary-row" style={{ color: '#8b5cf6' }}>
-                                  <span className="label"><i className="bi bi-tag me-1"></i>OM Discount</span>
+                                <div className="summary-row" style={{ color: isComplimentary ? '#059669' : '#8b5cf6' }}>
+                                  <span className="label"><i className={`bi ${isComplimentary ? 'bi-gift' : 'bi-tag'} me-1`}></i>{isComplimentary ? 'Complimentary' : 'OM Discount'}</span>
                                   <span className="value">- {formatCurrency(groupDiscountAmt)}</span>
                                 </div>
-                                <div className="summary-row total" style={{ background: '#f5f3ff', borderRadius: 6, padding: '6px 8px', marginTop: 4 }}>
-                                  <span className="label">After Discount</span>
+                                <div className="summary-row total" style={{ background: isComplimentary ? '#ecfdf5' : '#f5f3ff', borderRadius: 6, padding: '6px 8px', marginTop: 4 }}>
+                                  <span className="label">{isComplimentary ? 'Payable' : 'After Discount'}</span>
                                   <span className="value">{formatCurrency(groupGrandTotal - groupDiscountAmt)}</span>
                                 </div>
                               </>
@@ -734,8 +737,22 @@ export default function ReservationFormModal({
                         <span className="value">{formatCurrency(grandTotalWithExtras)}</span>
                       </div>
 
+                      {/* Complimentary */}
+                      {isComplimentary && (
+                        <>
+                          <div className="summary-row" style={{ color: '#059669' }}>
+                            <span className="label"><i className="bi bi-gift me-1"></i>Complimentary</span>
+                            <span className="value">- {formatCurrency(grandTotalWithExtras)}</span>
+                          </div>
+                          <div className="summary-row total" style={{ background: '#ecfdf5', borderRadius: 6, padding: '6px 8px', marginTop: 4 }}>
+                            <span className="label">Payable</span>
+                            <span className="value">{formatCurrency(0)}</span>
+                          </div>
+                        </>
+                      )}
+
                       {/* OM Discount */}
-                      {omDiscount && omDiscountAmount > 0 && (
+                      {!isComplimentary && omDiscount && omDiscountAmount > 0 && (
                         <>
                           <div className="summary-row" style={{ color: '#8b5cf6' }}>
                             <span className="label"><i className="bi bi-tag me-1"></i>OM Discount</span>
@@ -749,7 +766,7 @@ export default function ReservationFormModal({
                       )}
 
                       {/* Advance Payment in summary */}
-                      {formData.collect_advance && Number(formData.advance_amount) > 0 && (
+                      {!isComplimentary && formData.collect_advance && Number(formData.advance_amount) > 0 && (
                         <>
                           <div className="summary-row" style={{ color: '#10b981' }}>
                             <span className="label"><i className="bi bi-cash me-1"></i>Advance ({capitalize(formData.advance_method || 'upi')})</span>
@@ -765,6 +782,38 @@ export default function ReservationFormModal({
                   )}
                 </div>
 
+                {/* Complimentary Section */}
+                <div style={{ marginTop: 12, background: '#ecfdf5', borderRadius: 10, padding: '10px 14px', border: '1px solid #a7f3d0' }}>
+                  <label style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', cursor: isHourlyBooking ? 'not-allowed' : 'pointer', marginBottom: 0 }}>
+                    <span style={{ fontSize: 12, fontWeight: 700, color: isComplimentary ? '#059669' : '#64748b', letterSpacing: 1, textTransform: 'uppercase' }}>
+                      <i className="bi bi-gift-fill me-1"></i>Complimentary (₹0)
+                    </span>
+                    <input className="form-check-input" type="checkbox" checked={isComplimentary}
+                      onChange={(e) => {
+                        setComplimentary(e.target.checked);
+                        if (e.target.checked) { setOmDiscount(false); setOmDiscountValue(''); setOmDiscountReason(''); }
+                        else setCompReason('');
+                      }}
+                      style={{ width: 18, height: 18, cursor: 'pointer' }}
+                      disabled={isHourlyBooking} />
+                  </label>
+                  {isHourlyBooking && (
+                    <div style={{ fontSize: 10, color: '#64748b', marginTop: 4 }}>
+                      <i className="bi bi-info-circle me-1"></i>Not available for short-stay bookings
+                    </div>
+                  )}
+                  {isComplimentary && (
+                    <div style={{ marginTop: 8 }}>
+                      <input type="text" className="form-control form-control-sm" placeholder="Reason / approved by (e.g. MD guest)"
+                        value={compReason} onChange={(e) => setCompReason(e.target.value)} maxLength={200}
+                        style={{ borderRadius: 6, fontSize: 12 }} />
+                      <div style={{ fontSize: 10, color: '#059669', marginTop: 6 }}>
+                        <i className="bi bi-info-circle me-1"></i>Room, misc &amp; extra bed billed at ₹0. Restaurant and other charges are still billed.
+                      </div>
+                    </div>
+                  )}
+                </div>
+
                 {/* OM Discount Section */}
                 <div style={{ marginTop: 12, background: '#faf5ff', borderRadius: 10, padding: '10px 14px', border: '1px solid #e9d5ff' }}>
                   <label style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', cursor: 'pointer', marginBottom: 0 }}>
@@ -774,14 +823,14 @@ export default function ReservationFormModal({
                     <input className="form-check-input" type="checkbox" checked={omDiscount}
                       onChange={(e) => { setOmDiscount(e.target.checked); if (!e.target.checked) { setOmDiscountValue(''); setOmDiscountReason(''); } }}
                       style={{ width: 18, height: 18, cursor: 'pointer' }}
-                      disabled={isHourlyBooking || (!isGroupBooking && omDiscountBase <= 0)} />
+                      disabled={isComplimentary || isHourlyBooking || (!isGroupBooking && omDiscountBase <= 0)} />
                   </label>
                   {isHourlyBooking && (
                     <div style={{ fontSize: 10, color: '#dc2626', marginTop: 4 }}>
                       <i className="bi bi-info-circle me-1"></i>OM discount not available for short-stay bookings
                     </div>
                   )}
-                  {omDiscount && !isHourlyBooking && (isGroupBooking || omDiscountBase > 0) && (
+                  {omDiscount && !isComplimentary && !isHourlyBooking && (isGroupBooking || omDiscountBase > 0) && (
                     <div style={{ marginTop: 8 }}>
                       <div className="d-flex gap-2 mb-2">
                         <select className="form-select form-select-sm" value={omDiscountType}
@@ -819,6 +868,7 @@ export default function ReservationFormModal({
                       Send confirmation email to guest
                     </label>
                   </div>
+                  {!isComplimentary && (<>
                   <div className="form-check">
                     <input
                       className="form-check-input"
@@ -862,6 +912,7 @@ export default function ReservationFormModal({
                       )}
                     </div>
                   )}
+                  </>)}
                 </div>
               </div>
             </div>

@@ -5,7 +5,8 @@ const { getGstRateByItemType, calculateGst, getHsnCode } = require('./gst');
  * Single source of truth — used by recalculateBillingTotals and recordPayment.
  */
 const derivePaymentStatus = (paidAmount, grandTotal) => {
-  if (paidAmount >= grandTotal && grandTotal > 0) return 'paid';
+  if (grandTotal <= 0) return 'paid'; // nothing to collect (e.g. complimentary stay)
+  if (paidAmount >= grandTotal) return 'paid';
   if (paidAmount > 0 && grandTotal > 0) return 'partial';
   if (paidAmount > 0 && grandTotal === 0) return 'paid';
   return 'unpaid';
@@ -115,19 +116,20 @@ const createReservationBillingItems = async (BillingItem, billingId, reservation
   const { transaction } = options;
   const queryOpts = transaction ? { transaction } : {};
   const isHourly = reservation.booking_type === 'hourly';
+  const isComp = !!reservation.is_complimentary && !isHourly;
   const nights = reservation.nights || 1;
   const items = [];
 
   // Room charge
   const roomQty = isHourly ? (reservation.expected_hours || 3) : nights;
-  const roomUnitPrice = isHourly
+  const roomUnitPrice = isComp ? 0 : isHourly
     ? (parseFloat(reservation.hourly_rate) || 0)
     : (parseFloat(reservation.rate_per_night) || 0);
   const roomAmount = roomQty * roomUnitPrice;
 
   const roomDesc = isHourly
     ? `Room ${room?.room_number || ''} - ${roomQty} hrs @ ₹${roomUnitPrice}/hr`
-    : `Room ${room?.room_number || ''} - ${nights} night(s) @ ₹${roomUnitPrice}/night`;
+    : `Room ${room?.room_number || ''} - ${nights} night(s) @ ₹${roomUnitPrice}/night${isComp ? ' (Complimentary)' : ''}`;
 
   items.push(await BillingItem.create({
     billing_id: billingId,
@@ -141,8 +143,8 @@ const createReservationBillingItems = async (BillingItem, billingId, reservation
     date: new Date(),
   }, queryOpts));
 
-  // Misc charge (no GST) — based on adults count
-  if (!isHourly && room) {
+  // Misc charge (no GST) — based on adults count. Complimentary stays carry no misc / extra bed charges.
+  if (!isHourly && !isComp && room) {
     const adults = parseInt(reservation.adults) || 1;
     let miscPerNight = 0;
     if (adults === 1) miscPerNight = parseFloat(room.single_misc) || 0;
@@ -168,7 +170,7 @@ const createReservationBillingItems = async (BillingItem, billingId, reservation
   // Extra bed charge
   const extraBeds = parseInt(reservation.extra_beds) || 0;
   const extraBedCharge = parseFloat(reservation.extra_bed_charge) || 0;
-  if (!isHourly && extraBeds > 0 && extraBedCharge > 0) {
+  if (!isHourly && !isComp && extraBeds > 0 && extraBedCharge > 0) {
     const extraBedTotal = nights * extraBeds * extraBedCharge;
     items.push(await BillingItem.create({
       billing_id: billingId,
