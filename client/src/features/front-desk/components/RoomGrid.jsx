@@ -1,5 +1,7 @@
 import { STATUS_FILTERS, LEGEND_ITEMS } from '../hooks/useFrontDesk';
 import { capitalize } from '../../../utils/formatters';
+import { getDueCheckout, formatDue } from '../../../utils/stayTimes';
+import { getOtaPayer } from '../../../utils/otaPayer';
 
 const ROOM_TYPE_COLORS = {
   standard: '#3b82f6',          // blue
@@ -62,7 +64,7 @@ export default function RoomGrid({ activeFilter, setActiveFilter, sortedFloors, 
                 .map(rm => (
                   <div
                     key={rm.id}
-                    className={`fd-room ${rm.status}${rm.cleanliness_status === 'dirty' || rm.status === 'cleaning' ? ' fd-dirty' : ''}${rm.cleanliness_status === 'out_of_order' ? ' fd-out-of-order' : ''}${(() => { const res = [...activeReservations, ...arrivals, ...departures].find(r => (r.room_id || r.room?.id) === rm.id); return res?.booking_type === 'hourly' && res?.expected_checkout_time && new Date(res.expected_checkout_time) <= new Date() ? ' fd-overdue' : ''; })()}`}
+                    className={`fd-room ${rm.status}${rm.cleanliness_status === 'dirty' || rm.status === 'cleaning' ? ' fd-dirty' : ''}${rm.cleanliness_status === 'out_of_order' ? ' fd-out-of-order' : ''}${(() => { const res = [...activeReservations, ...arrivals, ...departures].find(r => (r.room_id || r.room?.id) === rm.id); if (!res || rm.status !== 'occupied') return ''; const due = getDueCheckout(res); return due && due.valueOf() <= Date.now() ? ' fd-overdue' : ''; })()}`}
                     style={{ borderTop: `4px solid ${ROOM_TYPE_COLORS[rm.room_type] || '#94a3b8'}`, position: 'relative' }}
                     onClick={() => handleRoomClick(rm)}
                   >
@@ -96,14 +98,22 @@ export default function RoomGrid({ activeFilter, setActiveFilter, sortedFloors, 
                       }
                       const coDate = res.check_out_date;
                       const nights = res.nights || (res.check_in_date && coDate ? Math.max(1, Math.ceil((new Date(coDate) - new Date(res.check_in_date)) / 86400000)) : 0);
-                      const daysLeft = coDate ? Math.max(0, Math.ceil((new Date(coDate) - new Date()) / 86400000)) : 0;
+                      // 24-hour check-in: due out at the same time they checked in (+24h per night)
+                      const due = rm.status === 'occupied' ? getDueCheckout(res) : null;
+                      const isOverdueStay = due && due.valueOf() <= Date.now();
                       return (
                         <>
-                          <div className="fd-room-stay" style={{ fontSize: 8, fontWeight: 700, color: '#64748b', marginTop: 2 }}>
-                            {nights}N{daysLeft > 0 ? ` · ${daysLeft}d left` : ' · Today'}
+                          <div className="fd-room-stay" style={{ fontSize: 8, fontWeight: 700, color: '#64748b', marginTop: 2 }}
+                            title={due ? `Due out ${due.format('DD MMM YYYY, hh:mm A')}` : undefined}>
+                            {nights}N{due ? (isOverdueStay ? ' · OVERDUE' : ` · Out ${formatDue(due)}`) : ''}
                           </div>
-                          {res.group_id && (
+                          {res.group_id ? (
                             <span style={{ position: 'absolute', top: 4, right: 4, background: '#f59e0b', color: '#fff', fontSize: 9, fontWeight: 800, padding: '1px 5px', borderRadius: 3, letterSpacing: 0.5 }}>GRP</span>
+                          ) : getOtaPayer(res.source) && (
+                            <span title={`${getOtaPayer(res.source)} booking — balance is paid by ${getOtaPayer(res.source)}`}
+                              style={{ position: 'absolute', top: 4, right: 4, background: '#7c3aed', color: '#fff', fontSize: 9, fontWeight: 800, padding: '1px 5px', borderRadius: 3, letterSpacing: 0.5 }}>
+                              {getOtaPayer(res.source).toUpperCase()}
+                            </span>
                           )}
                         </>
                       );

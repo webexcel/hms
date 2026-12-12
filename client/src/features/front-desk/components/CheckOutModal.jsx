@@ -4,6 +4,7 @@ import { formatDate, formatCurrency, capitalize } from '../../../utils/formatter
 import { gstInclusiveRate } from '../hooks/useFrontDesk';
 import { useApi } from '../../../hooks/useApi';
 import toast from 'react-hot-toast';
+import { getOtaPayer } from '../../../utils/otaPayer';
 
 export default function CheckOutModal({
   showCheckOutModal, setShowCheckOutModal, checkOutData, selectedRoom,
@@ -19,6 +20,10 @@ export default function CheckOutModal({
   navigate, fetchData,
   showRestaurantCharges, setShowRestaurantCharges,
 }) {
+  // Agoda etc. collect from the guest and pay the hotel later: the balance is owed by the channel
+  const otaPayer = getOtaPayer(checkOutData?.source);
+  const otaDue = !!(otaPayer && coBilling && coBalance > 0);
+  const checkoutBlocked = !coBilling || (coBalance !== 0 && !otaDue);
   const { get: apiGet, post } = useApi();
   const [showConvert, setShowConvert] = useState(false);
   const [convertDate, setConvertDate] = useState('');
@@ -43,9 +48,9 @@ export default function CheckOutModal({
                   <span style={{ fontSize: 13, fontWeight: 700, color: '#92400e' }}>
                     <i className="bi bi-people-fill me-2"></i>Group Booking: {checkOutData.group_id}
                   </span>
-                  <button className="btn btn-sm" style={{ background: (!coBilling || coBalance !== 0) ? '#9ca3af' : '#f59e0b', color: '#fff', fontWeight: 700, borderRadius: 6, fontSize: 12, cursor: (!coBilling || coBalance !== 0) ? 'not-allowed' : 'pointer' }}
+                  <button className="btn btn-sm" style={{ background: checkoutBlocked ? '#9ca3af' : '#f59e0b', color: '#fff', fontWeight: 700, borderRadius: 6, fontSize: 12, cursor: checkoutBlocked ? 'not-allowed' : 'pointer' }}
                     onClick={() => handleGroupCheckOut(checkOutData.group_id)}
-                    disabled={!coBilling || coBalance !== 0}>
+                    disabled={checkoutBlocked}>
                     <i className="bi bi-check-all me-1"></i>Check Out Entire Group
                   </button>
                 </div>
@@ -229,9 +234,9 @@ export default function CheckOutModal({
                       <td className="text-end">- {formatCurrency(coAdvance)}</td>
                     </tr>
                   )}
-                  <tr style={{ background: coBalance < 0 ? '#f0fdf4' : '#eff6ff' }}>
-                    <td><strong>{coBalance < 0 ? 'Refundable Amount' : 'Balance Due'}</strong></td>
-                    <td className="text-end"><strong style={{ color: coBalance < 0 ? '#16a34a' : coBalance > 0 ? '#dc2626' : '#1a1a2e' }}>{coBalance < 0 ? formatCurrency(Math.abs(coBalance)) : formatCurrency(coBalance)}</strong></td>
+                  <tr style={{ background: otaDue ? '#f5f3ff' : coBalance < 0 ? '#f0fdf4' : '#eff6ff' }}>
+                    <td><strong>{otaDue ? `Yet to pay from ${otaPayer}` : coBalance < 0 ? 'Refundable Amount' : 'Balance Due'}</strong></td>
+                    <td className="text-end"><strong style={{ color: otaDue ? '#6d28d9' : coBalance < 0 ? '#16a34a' : coBalance > 0 ? '#dc2626' : '#1a1a2e' }}>{coBalance < 0 ? formatCurrency(Math.abs(coBalance)) : formatCurrency(coBalance)}</strong></td>
                   </tr>
                 </tbody>
               </table>
@@ -409,8 +414,25 @@ export default function CheckOutModal({
               );
             })()}
 
+            {/* Balance owed by the booking channel (e.g. Agoda) — guest pays nothing at the desk */}
+            {otaDue && (
+              <div className="col-12">
+                <div style={{ background: '#f5f3ff', border: '1px solid #c4b5fd', borderRadius: 10, padding: '12px 16px', display: 'flex', alignItems: 'center', gap: 10 }}>
+                  <i className="bi bi-building-check" style={{ color: '#6d28d9', fontSize: 20 }}></i>
+                  <div style={{ flex: 1 }}>
+                    <div style={{ fontWeight: 700, color: '#6d28d9', fontSize: 14 }}>
+                      Yet to pay from {otaPayer}: {formatCurrency(coBalance)}
+                    </div>
+                    <div style={{ fontSize: 12, color: '#5b21b6' }}>
+                      {otaPayer} booking — do not collect this from the guest. You can check out now; record the payment in Billing when {otaPayer} pays.
+                    </div>
+                  </div>
+                </div>
+              </div>
+            )}
+
             {/* Unpaid balance warning */}
-            {(!coBilling || coBalance > 0) && (
+            {!otaDue && (!coBilling || coBalance > 0) && (
               <div className="col-12">
                 <div style={{ background: '#fef2f2', border: '1px solid #fca5a5', borderRadius: 10, padding: '12px 16px', display: 'flex', alignItems: 'center', gap: 10 }}>
                   <i className="bi bi-exclamation-triangle-fill" style={{ color: '#dc2626', fontSize: 20 }}></i>
@@ -479,9 +501,9 @@ export default function CheckOutModal({
               <i className="bi bi-file-earmark-text me-1"></i> Invoice
             </button>
           )}
-          <button type="button" className="btn" style={{ background: (!coBilling || coBalance !== 0) ? '#9ca3af' : '#f97316', color: '#fff', borderRadius: 10, padding: '10px 24px', cursor: (!coBilling || coBalance !== 0) ? 'not-allowed' : 'pointer' }} onClick={handleCheckOut} disabled={!coBilling || coBalance !== 0}>
+          <button type="button" className="btn" style={{ background: checkoutBlocked ? '#9ca3af' : '#f97316', color: '#fff', borderRadius: 10, padding: '10px 24px', cursor: checkoutBlocked ? 'not-allowed' : 'pointer' }} onClick={handleCheckOut} disabled={checkoutBlocked}>
             <i className="bi bi-check-lg me-1"></i> Complete Check-Out
-            {coBalance > 0 ? ` (Due: ${formatCurrency(coBalance)})` : coBalance < 0 ? ` (Refund: ${formatCurrency(Math.abs(coBalance))})` : ''}
+            {otaDue ? ` (${otaPayer} to pay: ${formatCurrency(coBalance)})` : coBalance > 0 ? ` (Due: ${formatCurrency(coBalance)})` : coBalance < 0 ? ` (Refund: ${formatCurrency(Math.abs(coBalance))})` : ''}
           </button>
         </div>
       </div>

@@ -4,6 +4,7 @@ import { useApi } from '../../../hooks/useApi';
 import { useAuth } from '../../../context/AuthContext';
 import toast from 'react-hot-toast';
 import dayjs from 'dayjs';
+import { getOtaPayer } from '../../../utils/otaPayer';
 
 // GST-inclusive rate helper: base rate → display rate (incl. 5% GST)
 export const gstInclusiveRate = (baseRate) => Math.round((parseFloat(baseRate) || 0) * 1.05);
@@ -612,8 +613,10 @@ export default function useFrontDesk() {
   const handleCheckOut = async () => {
     if (!checkOutData) return;
 
-    // Block checkout if billing is not settled
-    if (coBilling && coBilling.payment_status !== 'paid') {
+    // Block checkout if billing is not settled — unless the balance is owed by the booking
+    // channel (e.g. Agoda collects from the guest and pays the hotel later)
+    const owedByChannel = !!getOtaPayer(checkOutData.source) && parseFloat(coBilling?.balance_due) > 0;
+    if (coBilling && coBilling.payment_status !== 'paid' && !owedByChannel) {
       toast.error('Please complete billing before checkout. Go to Billing section to settle the bill.');
       return;
     }
@@ -686,7 +689,8 @@ export default function useFrontDesk() {
 
   // Group check-out handler
   const handleGroupCheckOut = async (groupId) => {
-    if (!coBilling || coBilling.payment_status !== 'paid') {
+    const groupOwedByChannel = !!getOtaPayer(checkOutData?.source) && parseFloat(coBilling?.balance_due) > 0;
+    if (!coBilling || (coBilling.payment_status !== 'paid' && !groupOwedByChannel)) {
       toast.error('Please complete billing for all group rooms before checkout. Go to Billing section to settle the bill.');
       return;
     }

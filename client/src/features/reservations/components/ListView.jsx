@@ -1,6 +1,7 @@
 import dayjs from 'dayjs';
 import { formatDate, capitalize } from '../../../utils/formatters';
 import { getInitials, getStatusBadgeClass } from '../hooks/useReservations';
+import { getOtaPayer } from '../../../utils/otaPayer';
 
 export default function ListView({ reservations, loading, actionLoading, onAction, onRoomTransfer, onEditGuest, onNewGuest, currentPage, totalPages, onPageChange }) {
   if (loading) {
@@ -63,6 +64,16 @@ export default function ListView({ reservations, loading, actionLoading, onActio
                         <i className="bi bi-gift-fill me-1"></i>COMP
                       </span>
                     )}
+                    {getOtaPayer(res.source) && (() => {
+                      const payer = getOtaPayer(res.source);
+                      const due = parseFloat(res.billing?.balance_due) || 0;
+                      return (
+                        <span title={`${payer} collects from the guest and pays the hotel`} style={{ marginLeft: 6, padding: '1px 8px', borderRadius: 10, fontSize: 11, fontWeight: 700, background: '#ede9fe', color: '#6d28d9' }}>
+                          <i className="bi bi-building-check me-1"></i>
+                          {due > 0 ? `Yet to pay from ${payer}: ₹${Math.round(due).toLocaleString('en-IN')}` : res.billing && parseFloat(res.billing.grand_total) > 0 ? `Paid by ${payer}` : `${payer} pays`}
+                        </span>
+                      );
+                    })()}
                   </span>
                   {(res.guest_phone || res.guest?.phone) && (
                     <span><i className="bi bi-telephone"></i> {res.guest_phone || res.guest?.phone}</span>

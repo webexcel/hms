@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { formatCurrency, formatDate } from '../../../utils/formatters';
 import toast from 'react-hot-toast';
+import { getOtaPayer } from '../../../utils/otaPayer';
 
 export default function FolioDetailModal({
   showDetailModal, setShowDetailModal,
@@ -11,6 +12,9 @@ export default function FolioDetailModal({
   onApplyDiscount, api, fetchBillingDetail,
 }) {
   const [gstToggling, setGstToggling] = useState(false);
+  // Agoda etc. collect from the guest and pay the hotel later
+  const otaPayer = getOtaPayer(selectedBilling?.reservation?.source);
+  const otaDue = !!(otaPayer && parseFloat(selectedBilling?.balance_due) > 0);
 
   const handleToggleGst = async () => {
     if (!selectedBilling) return;
@@ -54,6 +58,13 @@ export default function FolioDetailModal({
             <button type="button" className="btn-close btn-close-white" onClick={() => setShowDetailModal(false)}></button>
           </div>
           <div className="modal-body" style={{ padding: '24px' }}>
+            {otaDue && !detailLoading && (
+              <div style={{ background: '#f5f3ff', border: '1px solid #c4b5fd', borderRadius: 10, padding: '10px 14px', marginBottom: 16, color: '#5b21b6', fontSize: 13 }}>
+                <i className="bi bi-building-check me-2" style={{ color: '#6d28d9' }}></i>
+                <strong>Yet to pay from {otaPayer}: {formatCurrency(parseFloat(selectedBilling.balance_due))}</strong>
+                {' '}— {otaPayer} booking, don't collect this from the guest. When {otaPayer} pays, use Record Payment → "Paid by OTA".
+              </div>
+            )}
             {detailLoading ? (
               <div className="text-center py-5">
                 <div className="spinner-border text-primary" role="status">
@@ -144,7 +155,7 @@ export default function FolioDetailModal({
                 <button
                   className="btn btn-success"
                   onClick={() => {
-                    setPaymentData({ amount: String(Math.round(parseFloat(selectedBilling?.balance_due) || 0)), payment_method: 'upi', payment_type: 'payment', transaction_ref: '' });
+                    setPaymentData({ amount: String(Math.round(parseFloat(selectedBilling?.balance_due) || 0)), payment_method: otaDue ? 'ota_collected' : 'upi', payment_type: 'payment', transaction_ref: '' });
                     setShowDetailModal(false);
                     setShowPaymentModal(true);
                   }}
@@ -152,7 +163,7 @@ export default function FolioDetailModal({
                   <i className="bi bi-credit-card me-1"></i>Record Payment
                 </button>
               )}
-              {selectedBilling?.reservation?.status === 'checked_in' && parseFloat(selectedBilling?.balance_due) > 0 && (
+              {!otaDue && selectedBilling?.reservation?.status === 'checked_in' && parseFloat(selectedBilling?.balance_due) > 0 && (
                 <button
                   className="btn btn-warning"
                   onClick={() => {
@@ -169,7 +180,7 @@ export default function FolioDetailModal({
                   <i className="bi bi-box-arrow-right me-1"></i>Pay & Checkout
                 </button>
               )}
-              {selectedBilling?.reservation?.status === 'checked_in' && parseFloat(selectedBilling?.balance_due) <= 0 && (
+              {selectedBilling?.reservation?.status === 'checked_in' && (parseFloat(selectedBilling?.balance_due) <= 0 || otaDue) && (
                 <button
                   className="btn btn-warning"
                   onClick={async () => {
@@ -373,6 +384,7 @@ function DiscountPanel({ selectedBilling, billingItems, onApplyDiscount }) {
 // ─── Payment Summary Panel ───
 
 function PaymentSummaryPanel({ selectedBilling, billingItems, getTotal, getBalance }) {
+  const summaryOtaPayer = getOtaPayer(selectedBilling?.reservation?.source);
   const roomItems = billingItems.filter(i => i.item_type === 'room_charge');
   const restItems = billingItems.filter(i => i.item_type === 'restaurant');
   const otherItems = billingItems.filter(i => i.item_type !== 'room_charge' && i.item_type !== 'restaurant');
@@ -477,8 +489,8 @@ function PaymentSummaryPanel({ selectedBilling, billingItems, getTotal, getBalan
 
         {/* Balance Due */}
         <div style={{ display: 'flex', justifyContent: 'space-between', padding: '10px 0', fontWeight: 700, background: balance > 0 ? '#fef2f2' : '#f0fdf4', margin: '4px -20px', paddingLeft: 20, paddingRight: 20, borderRadius: '0 0 8px 8px' }}>
-          <span>{balance < 0 ? 'Refundable Amount' : 'Balance Due'}</span>
-          <span style={{ color: balance > 0 ? '#dc2626' : '#16a34a' }}>
+          <span>{balance < 0 ? 'Refundable Amount' : (summaryOtaPayer && balance > 0) ? `Yet to pay from ${summaryOtaPayer}` : 'Balance Due'}</span>
+          <span style={{ color: (summaryOtaPayer && balance > 0) ? '#6d28d9' : balance > 0 ? '#dc2626' : '#16a34a' }}>
             {formatCurrency(Math.abs(balance))}
           </span>
         </div>

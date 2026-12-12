@@ -1,4 +1,5 @@
 import { formatCurrency, formatDate } from '../../../utils/formatters';
+import { getOtaPayer } from '../../../utils/otaPayer';
 
 export default function FolioList({
   billings, loading, currentPage, setCurrentPage, totalPages,
@@ -147,6 +148,9 @@ function FolioRow({
   const checkIn = billing.reservation?.check_in_date;
   const checkOut = billing.reservation?.check_out_date;
   const resStatus = billing.reservation?.status;
+  // Agoda etc.: the remaining balance is owed by the channel, not the guest
+  const otaPayer = getOtaPayer(billing.reservation?.source);
+  const otaDue = otaPayer && balance > 0;
 
   return (
     <div
@@ -226,9 +230,16 @@ function FolioRow({
 
       {/* Status badge */}
       <div style={{ flex: '0 0 auto' }}>
-        <span className={`bl-folio-status ${statusClass}`} style={{ fontSize: 11, padding: '4px 10px' }}>
-          {statusLabel}
-        </span>
+        {otaDue ? (
+          <span className="bl-folio-status" title={`Yet to pay from ${otaPayer}: ${formatCurrency(balance)}`}
+            style={{ fontSize: 11, padding: '4px 10px', background: '#ede9fe', color: '#6d28d9', fontWeight: 700, whiteSpace: 'nowrap' }}>
+            <i className="bi bi-building-check me-1"></i>{otaPayer} to pay
+          </span>
+        ) : (
+          <span className={`bl-folio-status ${statusClass}`} style={{ fontSize: 11, padding: '4px 10px' }}>
+            {statusLabel}
+          </span>
+        )}
       </div>
 
       {/* Actions */}
@@ -238,7 +249,7 @@ function FolioRow({
             onClick={() => {
               setSelectedBilling(billing);
               setGroupPaymentId(null);
-              setPaymentData({ amount: String(Math.round(parseFloat(billing.balance_due) || 0)), payment_method: 'upi', payment_type: 'payment', transaction_ref: '' });
+              setPaymentData({ amount: String(Math.round(parseFloat(billing.balance_due) || 0)), payment_method: otaDue ? 'ota_collected' : 'upi', payment_type: 'payment', transaction_ref: '' });
               setShowPaymentModal(true);
             }}>
             <i className="bi bi-credit-card"></i>

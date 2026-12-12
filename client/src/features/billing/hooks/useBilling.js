@@ -10,6 +10,7 @@ export const PAYMENT_METHODS = [
   { value: 'card', icon: 'bi-credit-card', label: 'Card' },
   { value: 'upi', icon: 'bi-phone', label: 'UPI' },
   { value: 'bank_transfer', icon: 'bi-bank', label: 'Bank Transfer' },
+  { value: 'ota_collected', icon: 'bi-building-check', label: 'Paid by OTA (Agoda etc.)' },
 ];
 
 export default function useBilling() {

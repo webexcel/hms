@@ -98,7 +98,7 @@ const list = async (req, res, next) => {
       include: [
         { model: Guest, as: 'guest', where: Object.keys(guestWhere).length ? guestWhere : undefined, required: false },
         { model: Reservation, as: 'reservation',
-          attributes: ['id', 'group_id', 'room_id', 'reservation_number', 'check_in_date', 'check_out_date', 'status'],
+          attributes: ['id', 'group_id', 'room_id', 'reservation_number', 'check_in_date', 'check_out_date', 'status', 'source'],
           where: Object.keys(reservationWhere).length ? reservationWhere : undefined,
           required: false,
           include: [{ model: Room, as: 'room', attributes: ['id', 'room_number', 'room_type'], where: Object.keys(roomWhere).length ? roomWhere : undefined, required: false }] },
