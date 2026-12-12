@@ -29,6 +29,8 @@ export function useRestaurant() {
   const [activeTab, setActiveTab] = useState('orders');
 
   const [orderForm, setOrderForm] = useState(INITIAL_ORDER_FORM);
+  // Orders without a room are walk-in bills: they must be paid with a mode so Format A counts them
+  const [walkInPaymentMethod, setWalkInPaymentMethod] = useState('cash');
 
   const [menuFilter, setMenuFilter] = useState('all');
 
@@ -154,15 +156,27 @@ export function useRestaurant() {
       const validItems = orderForm.items.filter(
         (item) => item.menu_item_id && (parseInt(item.quantity) || 0) > 0
       );
-      await api.post('/restaurant/orders', {
-        room_id: orderForm.room_id,
-        order_type: 'room_service',
+      const isWalkIn = !orderForm.room_id;
+      const res = await api.post('/restaurant/orders', {
+        room_id: orderForm.room_id || null,
+        order_type: isWalkIn ? 'dine_in' : 'room_service',
         items: validItems.map((item) => ({
           menu_item_id: parseInt(item.menu_item_id),
           quantity: parseInt(item.quantity),
         })),
       });
-      toast.success('Order placed successfully!');
+      if (isWalkIn) {
+        // Walk-in (no room): record the payment with its mode right away
+        const orderId = res.data?.data?.id || res.data?.id;
+        if (orderId) {
+          await api.put(`/restaurant/orders/${orderId}/pay`, { payment_method: walkInPaymentMethod });
+          toast.success(`Walk-in bill placed & paid (${walkInPaymentMethod.toUpperCase()})`);
+        } else {
+          toast.success('Order placed — mark it paid in Walk-in Bills');
+        }
+      } else {
+        toast.success('Order placed successfully!');
+      }
       setOrderForm(INITIAL_ORDER_FORM);
       fetchData();
     } catch (error) {
@@ -247,6 +261,8 @@ export function useRestaurant() {
     calculateTotal,
     isFormValid,
     handlePlaceOrder,
+    walkInPaymentMethod,
+    setWalkInPaymentMethod,
     handlePostToRoom,
     handleUpdateOrderStatus,
     fetchData,

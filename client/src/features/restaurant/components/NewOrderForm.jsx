@@ -17,6 +17,8 @@ const NewOrderForm = ({
   handleRemoveItem,
   handleItemChange,
   handlePlaceOrder,
+  walkInPaymentMethod = 'cash',
+  setWalkInPaymentMethod,
 }) => {
   const [search, setSearch] = useState('');
   const [activeCat, setActiveCat] = useState('all');
@@ -144,7 +146,7 @@ const NewOrderForm = ({
             <select className="form-select form-select-sm" value={orderForm.room_id || ''}
               onChange={e => handleRoomChange(e)}
               style={{ borderRadius: 8, marginTop: 4 }}>
-              <option value="">Select Room</option>
+              <option value="">Walk-in (no room) — pay now</option>
               {rooms.filter(r => r.status === 'occupied').map(room => (
                 <option key={room.id} value={room.id}>
                   Room {room.room_number} - {room.guest_name || 'Guest'}
@@ -152,6 +154,27 @@ const NewOrderForm = ({
               ))}
             </select>
           </div>
+
+          {!orderForm.room_id && setWalkInPaymentMethod && (
+            <div className="mb-3">
+              <label style={{ fontSize: 11, fontWeight: 700, color: '#64748b', textTransform: 'uppercase', letterSpacing: 1 }}>Payment Mode *</label>
+              <div className="d-flex gap-1" style={{ marginTop: 4 }}>
+                {[['cash', 'Cash'], ['upi', 'UPI'], ['card', 'Card']].map(([v, l]) => (
+                  <button key={v} type="button" onClick={() => setWalkInPaymentMethod(v)}
+                    className="btn btn-sm flex-fill"
+                    style={{ borderRadius: 8, fontWeight: 700, fontSize: 12,
+                      background: walkInPaymentMethod === v ? '#16a34a' : '#fff',
+                      color: walkInPaymentMethod === v ? '#fff' : '#334155',
+                      border: `1px solid ${walkInPaymentMethod === v ? '#16a34a' : '#e2e8f0'}` }}>
+                    {l}
+                  </button>
+                ))}
+              </div>
+              <div style={{ fontSize: 10, color: '#64748b', marginTop: 4 }}>
+                No room selected — this is a walk-in bill and will be marked paid.
+              </div>
+            </div>
+          )}
 
           {orderForm.room_id && orderForm.guest_name && (
             <div style={{ padding: '8px 12px', background: '#f0fdf4', borderRadius: 8, marginBottom: 12, fontSize: 12, color: '#166534', fontWeight: 600 }}>
@@ -221,7 +244,7 @@ const NewOrderForm = ({
             style={{ borderRadius: 10, padding: '12px', fontSize: 14, fontWeight: 700,
               background: isFormValid() ? 'linear-gradient(135deg, #6366f1, #4f46e5)' : '#cbd5e1',
               border: 'none' }}>
-            <i className="bi bi-send me-2"></i>Place Order
+            <i className="bi bi-send me-2"></i>{orderForm.room_id ? 'Place Order' : `Place & Mark Paid (${walkInPaymentMethod.toUpperCase()})`}
           </button>
         </div>
       </div>

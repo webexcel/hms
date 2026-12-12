@@ -37,6 +37,8 @@ const RestaurantPage = () => {
     calculateTotal,
     isFormValid,
     handlePlaceOrder,
+    walkInPaymentMethod,
+    setWalkInPaymentMethod,
     handlePostToRoom,
     handleToggleAvailability,
     handleUpdateOrderStatus,
@@ -78,6 +80,8 @@ const RestaurantPage = () => {
               handleAddMenuItemToCart={handleAddMenuItemToCart}
               handleDecrementItem={handleDecrementItem}
               handlePlaceOrder={handlePlaceOrder}
+              walkInPaymentMethod={walkInPaymentMethod}
+              setWalkInPaymentMethod={setWalkInPaymentMethod}
             />
           </div>
           <div className="row g-4">

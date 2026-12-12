@@ -711,6 +711,20 @@ const getFormatA = async (req, res, next) => {
     Object.keys(restaurantByMethod).forEach(k => { restaurantByMethod[k] = Math.round(restaurantByMethod[k] * 100) / 100; });
     const totalRestaurantBills = Math.round(restaurantOrders.reduce((sum, o) => sum + (parseFloat(o.total) || 0), 0) * 100) / 100;
 
+    // Walk-in restaurant bills NOT yet paid (no payment mode) — not counted above; warn before closing
+    const unpaidRestaurantOrders = await RestaurantOrder.findAll({
+      where: {
+        room_id: null,
+        status: { [Op.ne]: 'cancelled' },
+        payment_status: { [Op.ne]: 'paid' },
+        created_at: { [Op.gte]: dayjs(dayEnd).subtract(7, 'day').toDate(), [Op.lte]: dayEnd },
+      },
+      attributes: ['id', 'order_number', 'total', 'created_at'],
+      order: [['created_at', 'ASC']],
+      raw: true,
+    });
+    const unpaidRestaurantTotal = Math.round(unpaidRestaurantOrders.reduce((s, o) => s + (parseFloat(o.total) || 0), 0) * 100) / 100;
+
     // 8. Non-advance payments today (checkout payments + in-house partial payments)
     const checkoutPayments = await Payment.findAll({
       where: {
@@ -864,6 +878,8 @@ const getFormatA = async (req, res, next) => {
 
       total_restaurant_bills: totalRestaurantBills,
       restaurant_orders_count: restaurantOrders.length,
+      unpaid_restaurant_orders: unpaidRestaurantOrders,
+      unpaid_restaurant_total: unpaidRestaurantTotal,
       total_checkout_balance: totalCheckoutBalance,
       total_refunds: totalRefunds,
       total_hr_handover: totalHrHandover,

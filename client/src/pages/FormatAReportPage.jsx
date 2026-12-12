@@ -195,6 +195,10 @@ export default function FormatAReportPage() {
   };
 
   const handleSaveReport = async () => {
+    const unpaidRest = report?.unpaid_restaurant_orders || [];
+    if (unpaidRest.length > 0 && !window.confirm(
+      `${unpaidRest.length} restaurant bill(s) worth ${formatCurrency(report.unpaid_restaurant_total)} are not marked paid (no payment mode) and are NOT counted in this report.\n\nMark them paid in Restaurant → Walk-in Bills first.\n\nClose the shift anyway?`
+    )) return;
     try {
       setSaving(true);
       const res = await api.post('/shift-handover', {
@@ -265,6 +269,19 @@ export default function FormatAReportPage() {
           </button>
         </div>
       </div>
+
+      {report?.unpaid_restaurant_orders?.length > 0 && (
+        <div className="d-print-none mb-3" style={{ background: '#fef2f2', border: '1px solid #fca5a5', borderRadius: 8, padding: '8px 12px', fontSize: 12, color: '#991b1b', display: 'flex', alignItems: 'center', gap: 10 }}>
+          <i className="bi bi-exclamation-triangle-fill" style={{ color: '#dc2626' }}></i>
+          <div style={{ flex: 1 }}>
+            <strong>{report.unpaid_restaurant_orders.length} restaurant bill(s) not paid — {formatCurrency(report.unpaid_restaurant_total)}</strong>
+            {' '}(no payment mode, so not counted in Restaurant Bills):{' '}
+            {report.unpaid_restaurant_orders.slice(0, 6).map(o => `${o.order_number} ${formatCurrency(parseFloat(o.total))}`).join(', ')}
+            {report.unpaid_restaurant_orders.length > 6 ? ' …' : ''}
+          </div>
+          <a href="/restaurant" className="btn btn-sm btn-danger" style={{ whiteSpace: 'nowrap', fontSize: 11 }}>Mark paid</a>
+        </div>
+      )}
 
       {report?.period_start && (
         <div className="d-print-none mb-3" style={{ background: '#eff6ff', border: '1px solid #bfdbfe', borderRadius: 8, padding: '8px 12px', fontSize: 12, color: '#1e40af' }}>
