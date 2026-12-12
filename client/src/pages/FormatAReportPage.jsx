@@ -7,12 +7,20 @@ const HOTEL_NAME = 'Hotel Udhayam International';
 const HOTEL_ADDRESS = 'Travellers Bungalow Road, Thiruchendur, Thoothukudi, Tamil Nadu 628215';
 const HOTEL_PHONE = '04639-242566 / +91 9554404292';
 
+const EXPENSE_CATEGORIES = [
+  'Vegetables', 'Groceries', 'Milk & Dairy', 'Meat & Fish',
+  'Cleaning Supplies', 'Maintenance', 'Transport', 'Utilities',
+  'Wages', 'Stationery', 'Repairs', 'Misc',
+];
+const EMPTY_FO_EXPENSE = { category: 'Misc', description: '', amount: '', paid_to: '' };
+
 const INITIAL_FORM = {
   opening_balance: '',
   room_advance: '',
   restaurant_bills: '',
   checkout_balance: '',
   given_to_hr: '',
+  fo_expenses: '',
   gpay_received: '',
   cc_received: '',
   refunded: '',
@@ -70,6 +78,7 @@ export default function FormatAReportPage() {
   useEffect(() => {
     if (report) {
       setHrList(report.hr_handovers || []);
+      setFoExpenseList(report.fo_expenses || []);
       const cashAdv = report.cash_advances_by_method || {};
       const cashChk = report.cash_checkout_by_method || {};
       const byMethod = report.collection_by_method || {};
@@ -92,6 +101,7 @@ export default function FormatAReportPage() {
         checkout_balance: String(cashCheckout || ''),
         refunded: String(cashRefund || ''),
         given_to_hr: String(report.total_hr_handover || ''),
+        fo_expenses: String(report.total_fo_expenses || ''),
         gpay_received: String(upiTotal || ''),
         cc_received: String(cardTotal || ''),
         deposited_in_bank: String(bankTotal || ''),
@@ -109,8 +119,8 @@ export default function FormatAReportPage() {
   const totalIn = Math.round((num(form.opening_balance) + num(form.room_advance) + num(form.restaurant_bills) + num(form.checkout_balance)) * 100) / 100;
   // Digital Transactions — informational, not part of cash closing
   const totalDigital = Math.round((num(form.gpay_received) + num(form.cc_received) + num(form.deposited_in_bank)) * 100) / 100;
-  // Cash Out — HR + refunds
-  const totalOut = Math.round((num(form.given_to_hr) + num(form.refunded)) * 100) / 100;
+  // Cash Out — HR + expenses paid by FO + refunds
+  const totalOut = Math.round((num(form.given_to_hr) + num(form.fo_expenses) + num(form.refunded)) * 100) / 100;
   const closingBalance = Math.round((totalIn - totalOut) * 100) / 100;
 
   const [saving, setSaving] = useState(false);
@@ -118,6 +128,44 @@ export default function FormatAReportPage() {
   const [hrForm, setHrForm] = useState({ amount: '', given_to: '', notes: '' });
   const [showHrForm, setShowHrForm] = useState(false);
   const [hrSubmitting, setHrSubmitting] = useState(false);
+  const [foExpenseList, setFoExpenseList] = useState([]);
+  const [foExpenseForm, setFoExpenseForm] = useState(EMPTY_FO_EXPENSE);
+  const [showFoExpenseForm, setShowFoExpenseForm] = useState(false);
+  const [foExpenseSubmitting, setFoExpenseSubmitting] = useState(false);
+
+  // Expense paid from Front Office cash — reduces FO cash and also appears in HR's Format B
+  const handleAddFoExpense = async () => {
+    if (!foExpenseForm.description.trim() || !(parseFloat(foExpenseForm.amount) > 0)) {
+      alert('Enter a description and amount');
+      return;
+    }
+    try {
+      setFoExpenseSubmitting(true);
+      await api.post('/expenses/entry', {
+        ...foExpenseForm,
+        description: foExpenseForm.description.trim(),
+        paid_by: 'front_office',
+        expense_date: date,
+      });
+      setFoExpenseForm(EMPTY_FO_EXPENSE);
+      setShowFoExpenseForm(false);
+      fetchReport(date);
+    } catch (err) {
+      alert(err.response?.data?.message || 'Failed to record expense');
+    } finally {
+      setFoExpenseSubmitting(false);
+    }
+  };
+
+  const handleDeleteFoExpense = async (id) => {
+    if (!window.confirm('Remove this expense? It will also be removed from the HR report.')) return;
+    try {
+      await api.del(`/expenses/entry/${id}`);
+      fetchReport(date);
+    } catch (err) {
+      alert(err.response?.data?.message || 'Failed to delete');
+    }
+  };
 
   const handlePrint = () => window.print();
 
@@ -162,6 +210,7 @@ export default function FormatAReportPage() {
           restaurant_bills: num(form.restaurant_bills),
           checkout_balance: num(form.checkout_balance),
           given_to_hr: num(form.given_to_hr),
+          fo_expenses: num(form.fo_expenses),
           gpay_received: num(form.gpay_received),
           cc_received: num(form.cc_received),
           refunded: num(form.refunded),
@@ -348,6 +397,62 @@ export default function FormatAReportPage() {
                             onClick={() => setShowHrForm(false)}>
                             <i className="bi bi-x"></i>
                           </button>
+                        </div>
+                      </td>
+                    </tr>
+                  )}
+                  <tr>
+                    <td style={{ fontWeight: 600 }}>
+                      Expenses paid by FO <span style={{ fontSize: 10, color: '#dc2626' }}>(auto · also in HR)</span>
+                      <button type="button" className="d-print-none" style={{ marginLeft: 8, background: 'none', border: '1px solid #d1d5db', borderRadius: 4, fontSize: 10, padding: '1px 6px', cursor: 'pointer', color: '#2563eb' }}
+                        onClick={() => setShowFoExpenseForm(!showFoExpenseForm)}>
+                        <i className="bi bi-plus"></i> Add
+                      </button>
+                    </td>
+                    <td>
+                      <input type="number" className="fa-input" placeholder="0" readOnly
+                        style={{ background: '#fef2f2', fontWeight: 600 }}
+                        value={form.fo_expenses} />
+                    </td>
+                  </tr>
+                  {foExpenseList.map((e) => (
+                    <tr key={`foexp-${e.id}`} style={{ fontSize: 11, color: '#64748b' }}>
+                      <td style={{ paddingLeft: 20 }}>
+                        → {e.description} <span style={{ color: '#94a3b8' }}>({e.category}{e.paid_to ? ` · ${e.paid_to}` : ''})</span>
+                        <button className="d-print-none" style={{ marginLeft: 6, background: 'none', border: 'none', color: '#dc2626', cursor: 'pointer', fontSize: 10 }}
+                          title="Remove expense" onClick={() => handleDeleteFoExpense(e.id)}>
+                          <i className="bi bi-x"></i>
+                        </button>
+                      </td>
+                      <td style={{ textAlign: 'right', paddingRight: 12 }}>{formatCurrency(parseFloat(e.amount))}</td>
+                    </tr>
+                  ))}
+                  {showFoExpenseForm && (
+                    <tr className="d-print-none">
+                      <td colSpan={2} style={{ padding: '8px 10px' }}>
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                          <div style={{ display: 'flex', gap: 6 }}>
+                            <select style={{ flex: 1, padding: '4px 6px', borderRadius: 4, border: '1px solid #d1d5db', fontSize: 12 }}
+                              value={foExpenseForm.category} onChange={e => setFoExpenseForm(p => ({ ...p, category: e.target.value }))}>
+                              {EXPENSE_CATEGORIES.map(c => <option key={c} value={c}>{c}</option>)}
+                            </select>
+                            <input type="number" placeholder="Amount *" style={{ width: 110, padding: '4px 8px', borderRadius: 4, border: '1px solid #d1d5db', fontSize: 12 }}
+                              value={foExpenseForm.amount} onChange={e => setFoExpenseForm(p => ({ ...p, amount: e.target.value }))} />
+                          </div>
+                          <input type="text" placeholder="What was it for? *" maxLength={500} style={{ padding: '4px 8px', borderRadius: 4, border: '1px solid #d1d5db', fontSize: 12 }}
+                            value={foExpenseForm.description} onChange={e => setFoExpenseForm(p => ({ ...p, description: e.target.value }))} autoFocus />
+                          <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                            <input type="text" placeholder="Paid to" maxLength={100} style={{ flex: 1, padding: '4px 8px', borderRadius: 4, border: '1px solid #d1d5db', fontSize: 12 }}
+                              value={foExpenseForm.paid_to} onChange={e => setFoExpenseForm(p => ({ ...p, paid_to: e.target.value }))} />
+                            <button style={{ background: '#2563eb', color: '#fff', border: 'none', borderRadius: 4, padding: '4px 14px', fontSize: 11, cursor: 'pointer' }}
+                              onClick={handleAddFoExpense} disabled={foExpenseSubmitting}>
+                              {foExpenseSubmitting ? '...' : 'Save'}
+                            </button>
+                            <button style={{ background: 'none', border: 'none', color: '#94a3b8', cursor: 'pointer', fontSize: 14 }}
+                              onClick={() => { setShowFoExpenseForm(false); setFoExpenseForm(EMPTY_FO_EXPENSE); }}>
+                              <i className="bi bi-x"></i>
+                            </button>
+                          </div>
                         </div>
                       </td>
                     </tr>
@@ -629,7 +734,7 @@ export default function FormatAReportPage() {
               let td = {};
               try { td = typeof viewingReport.tasks_pending === 'string' ? JSON.parse(viewingReport.tasks_pending) : (viewingReport.tasks_pending || {}); } catch {}
               const vTotalIn = (parseFloat(td.opening_balance) || 0) + (parseFloat(td.room_advance) || 0) + (parseFloat(td.restaurant_bills) || 0) + (parseFloat(td.checkout_balance) || 0);
-              const vTotalOut = (parseFloat(td.given_to_hr) || 0) + (parseFloat(td.gpay_received) || 0) + (parseFloat(td.cc_received) || 0) + (parseFloat(td.refunded) || 0) + (parseFloat(td.deposited_in_bank) || 0);
+              const vTotalOut = (parseFloat(td.given_to_hr) || 0) + (parseFloat(td.fo_expenses) || 0) + (parseFloat(td.gpay_received) || 0) + (parseFloat(td.cc_received) || 0) + (parseFloat(td.refunded) || 0) + (parseFloat(td.deposited_in_bank) || 0);
               const vClosing = parseFloat(viewingReport.cash_in_hand) || 0;
               return (
                 <div style={{ marginTop: 16 }}>
@@ -655,6 +760,9 @@ export default function FormatAReportPage() {
                       <table className="fa-table">
                         <tbody>
                           <tr><td style={{ fontWeight: 600 }}>Given to HR</td><td style={{ textAlign: 'right', fontWeight: 600 }}>{formatCurrency(td.given_to_hr || 0)}</td></tr>
+                          {parseFloat(td.fo_expenses) > 0 && (
+                            <tr><td style={{ fontWeight: 600 }}>Expenses paid by FO</td><td style={{ textAlign: 'right', fontWeight: 600 }}>{formatCurrency(td.fo_expenses)}</td></tr>
+                          )}
                           <tr><td style={{ fontWeight: 600 }}>UPI Received</td><td style={{ textAlign: 'right', fontWeight: 600 }}>{formatCurrency(td.gpay_received || 0)}</td></tr>
                           <tr><td style={{ fontWeight: 600 }}>Credit Card</td><td style={{ textAlign: 'right', fontWeight: 600 }}>{formatCurrency(td.cc_received || 0)}</td></tr>
                           <tr><td style={{ fontWeight: 600 }}>Refunded</td><td style={{ textAlign: 'right', fontWeight: 600 }}>{formatCurrency(td.refunded || 0)}</td></tr>

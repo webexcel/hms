@@ -78,7 +78,10 @@ export default function FormatBReportPage() {
   const fromFo = num(report?.cash_from_fo);
   const fromBank = num(report?.total_bank);
   const fromGpay = num(report?.total_gpay);
-  const totalIn = Math.round((opening + fromFo + fromBank + fromGpay) * 100) / 100;
+  // Expenses the Front Office paid from its own cash — counted in expenses AND as money in,
+  // so they show in HR's books without reducing HR's cash.
+  const foPaid = num(report?.fo_paid_expenses);
+  const totalIn = Math.round((opening + fromFo + fromBank + fromGpay + foPaid) * 100) / 100;
   const totalExpenses = num(report?.total_expenses);
   const toBank = num(report?.total_bank_deposit);
   const closing = Math.round((totalIn - totalExpenses - toBank) * 100) / 100;
@@ -199,6 +202,7 @@ export default function FormatBReportPage() {
         cash_from_bank: fromBank,
         cash_from_gpay: fromGpay,
         cash_to_bank: toBank,
+        fo_paid_expenses: foPaid,
         total_expenses: totalExpenses,
         closing_balance: closing,
         notes,
@@ -248,6 +252,19 @@ export default function FormatBReportPage() {
         </div>
       </div>
 
+      {report?.period_start && (() => {
+        const backfill = dayjs(date).isBefore(dayjs(), 'day');
+        return (
+          <div className="d-print-none mb-3" style={{ background: '#eff6ff', border: '1px solid #bfdbfe', borderRadius: 8, padding: '8px 12px', fontSize: 12, color: '#1e40af' }}>
+            <i className="bi bi-clock-history me-1"></i>
+            {backfill ? 'Showing entries for ' : 'Includes everything since the last HR close: '}
+            <strong>{dayjs(report.period_start).format('DD MMM YYYY, hh:mm A')}</strong>
+            {' → '}
+            <strong>{backfill ? dayjs(report.period_end).format('DD MMM YYYY, hh:mm A') : 'now'}</strong>
+          </div>
+        );
+      })()}
+
       {/* Report */}
       <div className="format-b-report">
         <div className="fb-header">
@@ -282,6 +299,17 @@ export default function FormatBReportPage() {
                       {formatCurrency(fromFo)}
                     </td>
                   </tr>
+                  {foPaid > 0 && (
+                    <tr>
+                      <td style={{ fontWeight: 600 }}>
+                        Expenses paid by Front Office <span style={{ fontSize: 10, color: '#16a34a' }}>(auto)</span>
+                        <div style={{ fontSize: 10, color: '#64748b', fontWeight: 400 }}>Paid from FO cash — listed under Expenses</div>
+                      </td>
+                      <td style={{ textAlign: 'right', paddingRight: 12, fontWeight: 600 }}>
+                        {formatCurrency(foPaid)}
+                      </td>
+                    </tr>
+                  )}
                   <tr>
                     <td style={{ fontWeight: 600 }}>
                       Cash from Bank / Withdrawal <span style={{ fontSize: 10, color: '#16a34a' }}>(auto)</span>
@@ -395,6 +423,11 @@ export default function FormatBReportPage() {
                         <div style={{ fontSize: 10, color: '#64748b' }}>
                           {e.category}
                           {e.paid_to && ` · To: ${e.paid_to}`}
+                          {e.paid_by === 'front_office' && (
+                            <span style={{ marginLeft: 6, padding: '0 6px', borderRadius: 8, background: '#dbeafe', color: '#1d4ed8', fontWeight: 700, fontSize: 9 }}>
+                              PAID BY FO
+                            </span>
+                          )}
                         </div>
                       </td>
                       <td style={{ textAlign: 'right', paddingRight: 12, fontWeight: 600 }}>
@@ -582,6 +615,7 @@ export default function FormatBReportPage() {
               const tIn = parseFloat(viewingReport.total_in) || 0;
               const exp = parseFloat(viewingReport.total_expenses) || 0;
               const dep = parseFloat(viewingReport.cash_to_bank) || 0;
+              const foP = parseFloat(viewingReport.fo_paid_expenses) || 0;
               const cl = parseFloat(viewingReport.closing_balance) || 0;
               return (
                 <div style={{ marginTop: 16 }}>
@@ -594,6 +628,9 @@ export default function FormatBReportPage() {
                       <tr><td style={{ fontWeight: 600 }}>Cash from Front Office</td><td style={{ textAlign: 'right', paddingRight: 12, fontWeight: 600 }}>{formatCurrency(fo)}</td></tr>
                       <tr><td style={{ fontWeight: 600 }}>Cash from Bank</td><td style={{ textAlign: 'right', paddingRight: 12, fontWeight: 600 }}>{formatCurrency(bk)}</td></tr>
                       <tr><td style={{ fontWeight: 600 }}>From GPay</td><td style={{ textAlign: 'right', paddingRight: 12, fontWeight: 600 }}>{formatCurrency(gp)}</td></tr>
+                      {foP > 0 && (
+                        <tr><td style={{ fontWeight: 600 }}>Expenses paid by Front Office</td><td style={{ textAlign: 'right', paddingRight: 12, fontWeight: 600 }}>{formatCurrency(foP)}</td></tr>
+                      )}
                       <tr style={{ background: '#ecfdf5' }}><td style={{ fontWeight: 700 }}>Total In</td><td style={{ textAlign: 'right', paddingRight: 12, fontWeight: 700 }}>{formatCurrency(tIn)}</td></tr>
                       <tr style={{ background: '#fef2f2' }}><td style={{ fontWeight: 700 }}>Total Expenses</td><td style={{ textAlign: 'right', paddingRight: 12, fontWeight: 700, color: '#dc2626' }}>− {formatCurrency(exp)}</td></tr>
                       {dep > 0 && (

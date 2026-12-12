@@ -109,6 +109,10 @@ const create = async (req, res, next) => {
 
       // 4. Tag room billing payments (advances, checkout payments, refunds)
       if (Payment) await Payment.update({ shift_handover_id: handover.id }, { where: periodWhere }).catch(() => {});
+
+      // 5. Tag expenses paid from Front Office cash
+      const { ExpenseEntry } = req.db;
+      if (ExpenseEntry) await ExpenseEntry.update({ shift_handover_id: handover.id }, { where: { ...periodWhere, paid_by: 'front_office' } }).catch(() => {});
     } catch (e) { /* non-critical */ }
 
     const created = await ShiftHandover.findByPk(handover.id, {
@@ -761,6 +765,22 @@ const getFormatA = async (req, res, next) => {
     });
     const totalHrHandover = Math.round(hrHandovers.reduce((s, r) => s + (parseFloat(r.amount) || 0), 0) * 100) / 100;
 
+    // 11. Expenses paid by the Front Office from its cash (also shown in HR's Format B)
+    const { ExpenseEntry } = req.db;
+    const foExpenses = ExpenseEntry ? await ExpenseEntry.findAll({
+      where: isCurrentShift
+        ? {
+            paid_by: 'front_office',
+            shift_handover_id: null,
+            created_at: { [Op.between]: [dayStart, dayEnd] },
+            expense_date: { [Op.gte]: dayjs(dayStart).format('YYYY-MM-DD') },
+          }
+        : { paid_by: 'front_office', expense_date: reportDate },
+      order: [['created_at', 'ASC']],
+      raw: true,
+    }) : [];
+    const totalFoExpenses = Math.round(foExpenses.reduce((s, e) => s + (parseFloat(e.amount) || 0), 0) * 100) / 100;
+
     // Payment method breakdown for today's non-refund payments (for cash reconciliation)
     const allPaymentsToday = await Payment.findAll({
       where: {
@@ -848,6 +868,8 @@ const getFormatA = async (req, res, next) => {
       total_refunds: totalRefunds,
       total_hr_handover: totalHrHandover,
       hr_handovers: hrHandovers,
+      fo_expenses: foExpenses,
+      total_fo_expenses: totalFoExpenses,
       collection_by_method: collectionByMethodRounded,
       cash_advances_by_method: cashAdvancesRounded,
       cash_checkout_by_method: cashCheckoutRounded,

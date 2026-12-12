@@ -1305,6 +1305,7 @@ function defineTenantModels(sequelize) {
     cash_from_bank: { type: DataTypes.DECIMAL(12, 2), defaultValue: 0 },
     cash_from_gpay: { type: DataTypes.DECIMAL(12, 2), defaultValue: 0 },
     cash_to_bank: { type: DataTypes.DECIMAL(12, 2), defaultValue: 0 },
+    fo_paid_expenses: { type: DataTypes.DECIMAL(12, 2), defaultValue: 0 },
     total_in: { type: DataTypes.DECIMAL(12, 2), defaultValue: 0 },
     total_expenses: { type: DataTypes.DECIMAL(12, 2), defaultValue: 0 },
     closing_balance: { type: DataTypes.DECIMAL(12, 2), defaultValue: 0 },
@@ -1363,6 +1364,8 @@ function defineTenantModels(sequelize) {
     paid_to: { type: DataTypes.STRING(100), allowNull: true },
     bill_reference: { type: DataTypes.STRING(100), allowNull: true },
     created_by: { type: DataTypes.INTEGER, allowNull: true },
+    paid_by: { type: DataTypes.STRING(20), allowNull: false, defaultValue: 'hr', comment: "'hr' or 'front_office' (paid from FO cash)" },
+    shift_handover_id: { type: DataTypes.INTEGER, allowNull: true, comment: 'Format A shift that paid it (front_office expenses)' },
   }, {
     tableName: 'expense_entries',
   });

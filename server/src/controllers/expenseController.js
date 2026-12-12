@@ -40,17 +40,41 @@ const getFormatB = async (req, res, next) => {
 
     const todayStart = dayjs(reportDate).startOf('day').toDate();
     const dayEnd = dayjs(reportDate).endOf('day').toDate();
+    // Current report (today / future): everything since the last real HR close — even if that close
+    // was yesterday — so cash given to HR after closing (or entered under yesterday's FO shift) isn't lost.
+    // Backfill (past date): that calendar day only, as before.
+    const isCurrentReport = !dayjs(reportDate).isBefore(dayjs(), 'day');
     let dayStart = todayStart;
-    if (lastReport && lastReportTime) {
+    if (isCurrentReport) {
+      const recent = await ExpenseReport.findAll({
+        where: { report_number: { [Op.regexp]: '^FB-[0-9]+$' } },
+        order: [['created_at', 'DESC']],
+        limit: 50,
+        raw: true,
+      });
+      // Skip backfilled reports (saved later for a past date) — they don't end the current period
+      const lastClose = recent.find((r) => {
+        const created = r.created_at || r.createdAt;
+        if (!r.report_date || !created) return true;
+        return dayjs(r.report_date).format('YYYY-MM-DD') >= dayjs(created).format('YYYY-MM-DD');
+      });
+      const lastCloseTime = lastClose && (lastClose.created_at || lastClose.createdAt);
+      if (lastCloseTime) dayStart = new Date(lastCloseTime);
+    } else if (lastReport && lastReportTime) {
       const t = new Date(lastReportTime);
       if (dayjs(t).format('YYYY-MM-DD') === reportDate) dayStart = t;
     }
+    // Which entry dates belong to this report: the day itself for a backfill; for the current
+    // report any date from the last close's day up to today (older dates belong to backfills).
+    const inPeriod = (field) => (isCurrentReport
+      ? { [field]: { [Op.between]: [dayjs(dayStart).format('YYYY-MM-DD'), reportDate] } }
+      : { [field]: reportDate });
 
     // Get cash from FO from hr_handovers table (real-time, not waiting for Format A close)
     const { HrHandover, GpayTransfer } = req.db;
     const hrHandovers = await HrHandover.findAll({
       where: {
-        shift_date: reportDate,
+        ...inPeriod('shift_date'),
         created_at: { [Op.between]: [dayStart, dayEnd] },
       },
       raw: true,
@@ -60,7 +84,7 @@ const getFormatB = async (req, res, next) => {
     // GPay transfers since last report
     const gpayTransfers = await GpayTransfer.findAll({
       where: {
-        transfer_date: reportDate,
+        ...inPeriod('transfer_date'),
         created_at: { [Op.between]: [dayStart, dayEnd] },
       },
       order: [['created_at', 'ASC']],
@@ -72,7 +96,7 @@ const getFormatB = async (req, res, next) => {
     const { BankWithdrawal } = req.db;
     const bankWithdrawals = await BankWithdrawal.findAll({
       where: {
-        withdrawal_date: reportDate,
+        ...inPeriod('withdrawal_date'),
         created_at: { [Op.between]: [dayStart, dayEnd] },
       },
       order: [['created_at', 'ASC']],
@@ -84,7 +108,7 @@ const getFormatB = async (req, res, next) => {
     const { BankDeposit } = req.db;
     const bankDeposits = await BankDeposit.findAll({
       where: {
-        deposit_date: reportDate,
+        ...inPeriod('deposit_date'),
         created_at: { [Op.between]: [dayStart, dayEnd] },
       },
       order: [['created_at', 'ASC']],
@@ -95,16 +119,23 @@ const getFormatB = async (req, res, next) => {
     // Get expenses for today since last report
     const expenses = await ExpenseEntry.findAll({
       where: {
-        expense_date: reportDate,
+        ...inPeriod('expense_date'),
         created_at: { [Op.between]: [dayStart, dayEnd] },
       },
       order: [['created_at', 'ASC']],
       raw: true,
     });
     const totalExpenses = Math.round(expenses.reduce((s, e) => s + (parseFloat(e.amount) || 0), 0) * 100) / 100;
+    // Expenses the Front Office paid from its own cash: listed in HR's expenses, and balanced by an
+    // equal "paid by Front Office" inflow so HR's cash closing isn't reduced for money HR never spent.
+    const foPaidExpenses = Math.round(expenses
+      .filter(e => e.paid_by === 'front_office')
+      .reduce((s, e) => s + (parseFloat(e.amount) || 0), 0) * 100) / 100;
 
     res.json({
       report_date: reportDate,
+      period_start: dayjs(dayStart).format('YYYY-MM-DD HH:mm:ss'),
+      period_end: dayjs(dayEnd).format('YYYY-MM-DD HH:mm:ss'),
       previous_closing_balance: previousClosingBalance,
       cash_from_fo: cashFromFo,
       gpay_transfers: gpayTransfers,
@@ -115,6 +146,7 @@ const getFormatB = async (req, res, next) => {
       total_bank_deposit: totalBankDeposit,
       expenses,
       total_expenses: totalExpenses,
+      fo_paid_expenses: foPaidExpenses,
       last_report_number: lastReport?.report_number || null,
       shift_saved_today: shiftSavedToday,
       fb_saved_today: fbSaved?.report_number || null,
@@ -128,7 +160,7 @@ const getFormatB = async (req, res, next) => {
 const saveFormatB = async (req, res, next) => {
   try {
     const { ExpenseReport, ShiftHandover } = req.db;
-    const { report_date, opening_balance, cash_from_fo, cash_from_bank, cash_from_gpay, cash_to_bank, total_expenses, closing_balance, notes } = req.body;
+    const { report_date, opening_balance, cash_from_fo, cash_from_bank, cash_from_gpay, cash_to_bank, fo_paid_expenses, total_expenses, closing_balance, notes } = req.body;
 
     const reportDt = report_date || dayjs().format('YYYY-MM-DD');
 
@@ -168,7 +200,7 @@ const saveFormatB = async (req, res, next) => {
     }
     const reportNumber = `FB-${String(nextNum).padStart(4, '0')}`;
 
-    const totalIn = (parseFloat(opening_balance) || 0) + (parseFloat(cash_from_fo) || 0) + (parseFloat(cash_from_bank) || 0) + (parseFloat(cash_from_gpay) || 0);
+    const totalIn = (parseFloat(opening_balance) || 0) + (parseFloat(cash_from_fo) || 0) + (parseFloat(cash_from_bank) || 0) + (parseFloat(cash_from_gpay) || 0) + (parseFloat(fo_paid_expenses) || 0);
     const closing = totalIn - (parseFloat(total_expenses) || 0) - (parseFloat(cash_to_bank) || 0);
 
     const record = await ExpenseReport.create({
@@ -179,6 +211,7 @@ const saveFormatB = async (req, res, next) => {
       cash_from_bank: parseFloat(cash_from_bank) || 0,
       cash_from_gpay: parseFloat(cash_from_gpay) || 0,
       cash_to_bank: parseFloat(cash_to_bank) || 0,
+      fo_paid_expenses: parseFloat(fo_paid_expenses) || 0,
       total_in: Math.round(totalIn * 100) / 100,
       total_expenses: parseFloat(total_expenses) || 0,
       closing_balance: Math.round(closing * 100) / 100,
@@ -212,10 +245,13 @@ const listReports = async (req, res, next) => {
 const createExpense = async (req, res, next) => {
   try {
     const { ExpenseEntry } = req.db;
-    const { category, description, amount, paid_to, bill_reference, expense_date } = req.body;
+    const { category, description, amount, paid_to, bill_reference, expense_date, paid_by } = req.body;
 
     if (!category || !description || !amount || parseFloat(amount) <= 0) {
       return res.status(400).json({ message: 'Category, description, and amount are required' });
+    }
+    if (paid_by && !['hr', 'front_office'].includes(paid_by)) {
+      return res.status(400).json({ message: 'Invalid paid_by' });
     }
 
     const record = await ExpenseEntry.create({
@@ -225,6 +261,7 @@ const createExpense = async (req, res, next) => {
       amount: parseFloat(amount),
       paid_to: paid_to || null,
       bill_reference: bill_reference || null,
+      paid_by: paid_by || 'hr',
       created_by: req.user?.id || null,
     });
 
@@ -241,6 +278,7 @@ const deleteExpense = async (req, res, next) => {
     const record = await ExpenseEntry.findByPk(req.params.id);
     if (!record) return res.status(404).json({ message: 'Expense not found' });
     if (record.expense_report_id) return res.status(400).json({ message: 'Cannot delete expense already in a saved report' });
+    if (record.shift_handover_id) return res.status(400).json({ message: 'Cannot delete — this expense is part of a closed Front Office shift' });
     await record.destroy();
     res.json({ message: 'Expense deleted' });
   } catch (error) {
@@ -423,6 +461,17 @@ const getHrCashLedger = async (req, res, next) => {
       raw: true,
     });
     for (const e of expenses) {
+      // Paid from Front Office cash: show the matching inflow so HR's balance isn't reduced
+      if (e.paid_by === 'front_office') {
+        entries.push({
+          time: e.created_at || e.createdAt,
+          type: 'IN',
+          category: 'Paid by Front Office',
+          mode: 'cash',
+          reference: `FOX-${e.id}`,
+          amount: parseFloat(e.amount) || 0,
+        });
+      }
       entries.push({
         time: e.created_at || e.createdAt,
         type: 'OUT',
