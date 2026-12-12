@@ -2,6 +2,7 @@ const { Op } = require('sequelize');
 const dayjs = require('dayjs');
 const { getPagination, getPagingData } = require('../utils/pagination');
 const { recalculateBillingTotals, createEmptyBilling, createReservationBillingItems } = require('../utils/billingUtils');
+const { getDueCheckout, STAY_POLICY_TEXT } = require('../utils/stayTimes');
 // OTA inventory sync disabled — not using channel manager currently
 // const inventorySync = require('../services/inventorySync');
 const inventorySync = { handleInventoryChange: () => Promise.resolve() };
@@ -90,6 +91,8 @@ const list = async (req, res, next) => {
       const plain = r.toJSON();
       const billingItems = plain.billing?.items || [];
       const restItems = billingItems.filter(i => i.item_type === 'restaurant');
+      const due = getDueCheckout(plain);
+      plain.due_checkout_at = due ? due.toISOString() : null;
       plain.restaurant_charges = restItems.reduce((sum, i) => sum + (parseFloat(i.amount) || 0), 0);
       plain.restaurant_items = restItems.map(i => ({
         description: i.description,
@@ -532,6 +535,8 @@ const getById = async (req, res, next) => {
     }
 
     const plain = reservation.toJSON();
+    const dueAt = getDueCheckout(plain);
+    plain.due_checkout_at = dueAt ? dueAt.toISOString() : null;
     const billingItems = plain.billing?.items || [];
     const restItems = billingItems.filter(i => i.item_type === 'restaurant');
     plain.restaurant_charges = restItems.reduce((sum, i) => sum + (parseFloat(i.amount) || 0), 0);
@@ -695,13 +700,11 @@ const checkIn = async (req, res, next) => {
 
     const now = dayjs();
     const isHourlyRes = reservation.booking_type === 'hourly';
-    // Backdate check-in if reservation's check_in_date is in the past — so the check-in
-    // and its deposit payment flow into that day's shift handover, not today's.
-    const resCheckInDate = dayjs(reservation.check_in_date);
-    const isBackdatedCheckIn = !isHourlyRes && resCheckInDate.isBefore(now, 'day');
-    const effectiveCheckInTime = isBackdatedCheckIn
-      ? resCheckInDate.hour(12).minute(0).second(0).toDate()
-      : now.toDate();
+    // 24-hour check-in: always record the real arrival time — the stay (24h per night) is counted
+    // from it. Payments are also recorded at the real time; the current shift handover picks up
+    // everything since the last close, so nothing needs backdating into an earlier day.
+    const isBackdatedCheckIn = false;
+    const effectiveCheckInTime = now.toDate();
     const expectedCheckoutTime = isHourlyRes
       ? now.add(reservation.expected_hours || 3, 'hour').toDate()
       : null;
@@ -1201,6 +1204,8 @@ const getDepartures = async (req, res, next) => {
       const plain = d.toJSON();
       const billingItems = plain.billing?.items || [];
       const restItems = billingItems.filter(i => i.item_type === 'restaurant');
+      const due = getDueCheckout(plain);
+      plain.due_checkout_at = due ? due.toISOString() : null;
       plain.restaurant_charges = restItems.reduce((sum, i) => sum + (parseFloat(i.amount) || 0), 0);
       plain.restaurant_items = restItems.map(i => ({
         description: i.description,
@@ -1209,6 +1214,8 @@ const getDepartures = async (req, res, next) => {
       }));
       return plain;
     });
+    // Earliest due first (24-hour check-in: due time depends on actual check-in time)
+    result.sort((a, b) => new Date(a.due_checkout_at || a.check_out_date) - new Date(b.due_checkout_at || b.check_out_date));
 
     res.json(result);
   } catch (error) {
@@ -1947,10 +1954,16 @@ const checkInSummaryPdf = async (req, res, next) => {
       pdfRow(doc, 'Check-in:', dayjs(reservation.actual_check_in || reservation.check_in_date).format('DD/MM/YYYY HH:mm'), 50, y);
       pdfRow(doc, 'Rate:', `Rs. ${parseFloat(reservation.hourly_rate || 0).toFixed(2)}/hr`, 300, y, 80);
     } else {
-      pdfRow(doc, 'Check-in:', dayjs(reservation.check_in_date).format('DD/MM/YYYY') + `  (${HOTEL_DEFAULTS.CHECK_IN_TIME})`, 50, y);
+      // 24-hour check-in: due out = check-in time + 24h per night
+      const due = getDueCheckout(reservation);
+      pdfRow(doc, 'Check-in:', reservation.actual_check_in
+        ? dayjs(reservation.actual_check_in).format('DD/MM/YYYY hh:mm A')
+        : dayjs(reservation.check_in_date).format('DD/MM/YYYY'), 50, y);
       pdfRow(doc, 'Nights:', `${nights}`, 300, y, 80);
       y += 16;
-      pdfRow(doc, 'Check-out:', dayjs(reservation.check_out_date).format('DD/MM/YYYY') + `  (${HOTEL_DEFAULTS.CHECK_OUT_TIME})`, 50, y);
+      pdfRow(doc, 'Check-out:', due
+        ? `${due.format('DD/MM/YYYY hh:mm A')} (24 hrs)`
+        : `${dayjs(reservation.check_out_date).format('DD/MM/YYYY')} (24 hrs from check-in)`, 50, y);
       pdfRow(doc, 'Rate/Night:', `Rs. ${parseFloat(reservation.rate_per_night || 0).toFixed(2)}`, 300, y, 80);
     }
     y += 16;
@@ -1997,7 +2010,7 @@ const checkInSummaryPdf = async (req, res, next) => {
     doc.moveTo(50, doc.y).lineTo(545, doc.y).lineWidth(0.5).stroke();
     doc.moveDown(0.5);
     doc.font('Helvetica').fontSize(8).fillColor('#555');
-    doc.text('1. Check-out time is ' + HOTEL_DEFAULTS.CHECK_OUT_TIME + '. Late checkout charges may apply.', 50);
+    doc.text('1. ' + STAY_POLICY_TEXT + ' Late checkout charges may apply.', 50);
     doc.text('2. The hotel is not responsible for valuables not deposited in the safety locker.');
     doc.text('3. Guests are requested to settle all bills at the time of checkout.');
     doc.text('4. Government-issued photo ID is mandatory for all guests.');

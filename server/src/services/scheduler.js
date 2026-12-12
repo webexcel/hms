@@ -2,6 +2,7 @@ const cron = require('node-cron');
 const dayjs = require('dayjs');
 const { Op } = require('sequelize');
 const logger = require('../utils/logger');
+const { getDueCheckout } = require('../utils/stayTimes');
 const { getMasterTenant, getTenantModels } = require('../config/connectionManager');
 
 /**
@@ -239,6 +240,8 @@ function startScheduler() {
               reservationNumber: res.reservation_number,
               checkOut: dayjs(res.check_out_date).format('DD MMM YYYY'),
               roomNumber: res.room?.room_number,
+              // 24-hour check-in: due at the same time they checked in
+              dueTime: (() => { const d = getDueCheckout(res); return d ? d.format('hh:mm A') : null; })(),
             });
           }
         }

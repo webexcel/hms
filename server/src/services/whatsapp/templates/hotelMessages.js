@@ -17,8 +17,7 @@ Your reservation at *Udhayam International* is confirmed!
 🛏️ *Room Type:* ${roomType}
 💰 *Total:* ₹${totalAmount}
 
-⏰ Check-in time: 2:00 PM
-⏰ Check-out time: 11:00 AM
+⏰ 24-hour check-in: check in any time — each night is valid for 24 hours from your check-in time
 
 For any queries, call: ${hotelPhone || 'Front Desk'}
 
@@ -36,12 +35,12 @@ Your check-in at *Udhayam International* is today!
 📅 *Date:* ${checkIn}
 ${roomNumber ? `🚪 *Room:* ${roomNumber}` : ''}
 
-⏰ Check-in time: 2:00 PM onwards
+⏰ 24-hour check-in: arrive any time — your stay is counted 24 hours from check-in
 
 We look forward to welcoming you! 🙏`;
 }
 
-function checkOutReminder({ guestName, reservationNumber, checkOut, roomNumber }) {
+function checkOutReminder({ guestName, reservationNumber, checkOut, roomNumber, dueTime }) {
   return `🔔 *Check-out Reminder*
 
 Dear ${guestName},
@@ -51,7 +50,7 @@ This is a reminder that your check-out from *Udhayam International* is today.
 📋 *Reservation:* ${reservationNumber}
 🚪 *Room:* ${roomNumber || 'N/A'}
 📅 *Date:* ${checkOut}
-⏰ *Check-out by:* 11:00 AM
+⏰ *Check-out by:* ${dueTime || '24 hours from your check-in time'}
 
 Please visit the front desk to settle your bill. Thank you for your stay! 🙏`;
 }

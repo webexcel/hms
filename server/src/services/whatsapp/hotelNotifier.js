@@ -36,10 +36,10 @@ async function notifyCheckInReminder({ guestName, guestPhone, reservationNumber,
 /**
  * Send check-out reminder to guest (call morning of check-out).
  */
-async function notifyCheckOutReminder({ guestName, guestPhone, reservationNumber, checkOut, roomNumber }) {
+async function notifyCheckOutReminder({ guestName, guestPhone, reservationNumber, checkOut, roomNumber, dueTime }) {
   if (!guestPhone) return;
   try {
-    const msg = templates.checkOutReminder({ guestName, reservationNumber, checkOut, roomNumber });
+    const msg = templates.checkOutReminder({ guestName, reservationNumber, checkOut, roomNumber, dueTime });
     await whatsapp.sendTextMessage(guestPhone, msg);
   } catch (err) {
     logger.error('WhatsApp check-out reminder failed:', err.message);

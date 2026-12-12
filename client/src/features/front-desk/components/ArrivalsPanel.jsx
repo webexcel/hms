@@ -1,4 +1,5 @@
 import { capitalize } from '../../../utils/formatters';
+import { getDueCheckout, formatDue } from '../../../utils/stayTimes';
 
 export default function ArrivalsPanel({ panelTab, setPanelTab, arrivals, departures, setSelectedRoom, setCheckInData, resetCheckInForm, setShowCheckInModal, setCheckOutData, resetCheckOutForm, setShowCheckOutModal, openCancelModal }) {
   return (
@@ -46,6 +47,17 @@ export default function ArrivalsPanel({ panelTab, setPanelTab, arrivals, departu
                   <div className="fd-guest-info">
                     <p className="fd-guest-name">{g.first_name} {g.last_name}</p>
                     <p className="fd-guest-meta">{capitalize(r.room_type)} &middot; {item.source || 'Walk-in'}{item.group_id ? ' · GRP' : ''}</p>
+                    {panelTab === 'departures' && (() => {
+                      const due = getDueCheckout(item);
+                      if (!due) return null;
+                      const overdue = due.valueOf() <= Date.now();
+                      return (
+                        <p className="fd-guest-meta" style={{ fontWeight: 700, color: overdue ? '#dc2626' : '#0f766e' }}>
+                          <i className={`bi ${overdue ? 'bi-exclamation-triangle-fill' : 'bi-clock'} me-1`}></i>
+                          {overdue ? `Overdue since ${formatDue(due)}` : `Due out ${formatDue(due)}`}
+                        </p>
+                      );
+                    })()}
                   </div>
                   <div className="fd-guest-room">
                     <div className="fd-guest-room-num">{r.room_number}</div>
