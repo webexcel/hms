@@ -588,7 +588,12 @@ export default function useReservations() {
       return;
     }
 
+    if (action === 'undo_check_out') {
+      const room = reservation?.room?.room_number || reservation?.room_number || '';
+      if (!window.confirm(`Undo check-out${room ? ` for Room ${room}` : ''}?\n\nThe guest will be checked in again and the room marked occupied.`)) return;
+    }
     const actionMap = {
+      undo_check_out: { endpoint: `/reservations/${reservationId}/undo-check-out`, label: 'Check-out undone' },
       check_in: { endpoint: `/reservations/${reservationId}/check-in`, label: 'Checked in' },
       check_out: { endpoint: `/reservations/${reservationId}/check-out`, label: 'Checked out' },
       confirm: { endpoint: `/reservations/${reservationId}/confirm`, label: 'Confirmed' },

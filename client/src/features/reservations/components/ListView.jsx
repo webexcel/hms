@@ -2,8 +2,32 @@ import dayjs from 'dayjs';
 import { formatDate, capitalize } from '../../../utils/formatters';
 import { getInitials, getStatusBadgeClass } from '../hooks/useReservations';
 import { getOtaPayer, getOtaName } from '../../../utils/otaPayer';
+import { useAuth } from '../../../context/AuthContext';
+
+const METHOD_LABELS = { cash: 'Cash', upi: 'UPI', card: 'Card', bank_transfer: 'Bank' };
+
+// Money the guest has paid the hotel (OTA-collected rows excluded), with the modes used.
+function getGuestPaid(res) {
+  const payments = res.billing?.payments;
+  if (Array.isArray(payments) && payments.length > 0) {
+    let total = 0;
+    const methods = [];
+    payments.forEach(p => {
+      if (p.payment_method === 'ota_collected') return;
+      const amt = parseFloat(p.amount) || 0;
+      if (p.payment_type === 'refund') { total -= amt; return; }
+      total += amt;
+      const label = METHOD_LABELS[p.payment_method] || p.payment_method;
+      if (amt > 0 && !methods.includes(label)) methods.push(label);
+    });
+    return { total: Math.round(total * 100) / 100, methods };
+  }
+  return { total: parseFloat(res.advance_paid) || 0, methods: [] };
+}
 
 export default function ListView({ reservations, loading, actionLoading, onAction, onRoomTransfer, onEditGuest, onNewGuest, currentPage, totalPages, onPageChange }) {
+  const { user } = useAuth();
+  const canUndoCheckout = ['admin', 'manager'].includes(user?.role);
   if (loading) {
     return (
       <div className="text-center p-5">
@@ -69,6 +93,17 @@ export default function ListView({ reservations, loading, actionLoading, onActio
                         <i className="bi bi-cash-coin me-1"></i>{getOtaName(res.source)} · Pay at hotel
                       </span>
                     )}
+                    {(() => {
+                      const { total, methods } = getGuestPaid(res);
+                      if (total <= 0) return null;
+                      const isAdvance = ['pending', 'confirmed'].includes(res.status);
+                      return (
+                        <span title={isAdvance ? 'Advance collected before check-in' : 'Amount paid by the guest so far'} style={{ marginLeft: 6, padding: '1px 8px', borderRadius: 10, fontSize: 11, fontWeight: 700, background: '#dcfce7', color: '#15803d' }}>
+                          <i className="bi bi-cash-stack me-1"></i>
+                          {isAdvance ? 'Advance' : 'Paid'} ₹{Math.round(total).toLocaleString('en-IN')}{methods.length ? ` · ${methods.join(' + ')}` : ''}
+                        </span>
+                      );
+                    })()}
                     {getOtaPayer(res.source, res.ota_payment) && (() => {
                       const payer = getOtaPayer(res.source, res.ota_payment);
                       const due = parseFloat(res.billing?.balance_due) || 0;
@@ -163,6 +198,18 @@ export default function ListView({ reservations, loading, actionLoading, onActio
                     disabled={isLoading}
                   >
                     <i className="bi bi-box-arrow-right"></i>
+                  </button>
+                )}
+                {canUndoCheckout && res.status === 'checked_out' && res.actual_check_out
+                  && dayjs().diff(dayjs(res.actual_check_out), 'hour', true) <= 48 && (
+                  <button
+                    className="btn-icon"
+                    title="Undo Check-out (checked out by mistake)"
+                    onClick={() => onAction(res.id, 'undo_check_out', res)}
+                    disabled={isLoading}
+                    style={{ color: '#7c3aed' }}
+                  >
+                    <i className="bi bi-arrow-counterclockwise"></i>
                   </button>
                 )}
                 {(res.status === 'pending' || res.status === 'confirmed') && (

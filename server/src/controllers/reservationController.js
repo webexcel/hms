@@ -39,7 +39,7 @@ function resolveHourlyRate(room, hours, overrideRate) {
 // GET / - List reservations with filters and pagination
 const list = async (req, res, next) => {
   try {
-    const { Reservation, Guest, Room, Billing, BillingItem, OtaChannel } = req.db;
+    const { Reservation, Guest, Room, Billing, BillingItem, OtaChannel, Payment } = req.db;
     const { page = 1, limit = 10, status, check_in_date, check_out_date } = req.query;
     const { offset, limit: size } = getPagination(page, limit);
 
@@ -79,9 +79,13 @@ const list = async (req, res, next) => {
       include: [
         { model: Guest, as: 'guest' },
         { model: Room, as: 'room' },
-        { model: Billing, as: 'billing', include: [{ model: BillingItem, as: 'items' }] },
+        { model: Billing, as: 'billing', include: [
+          { model: BillingItem, as: 'items' },
+          { model: Payment, as: 'payments', attributes: ['id', 'amount', 'payment_type', 'payment_method', 'payment_date'], required: false },
+        ] },
         { model: OtaChannel, as: 'otaChannel', attributes: ['id', 'name', 'code'], required: false },
       ],
+      distinct: true,
       limit: size,
       offset,
       order: [['created_at', 'DESC']],
@@ -1164,6 +1168,61 @@ const cancel = async (req, res, next) => {
   }
 };
 
+// PUT /:id/undo-check-out — reverse a check-out done by mistake (admin/manager).
+// Allowed within 48 hours and only if no one else has been checked in to the room since.
+const UNDO_CHECKOUT_HOURS = 48;
+const undoCheckOut = async (req, res, next) => {
+  try {
+    const { Reservation, Room, HousekeepingTask, CheckoutHistory } = req.db;
+    const reservation = await Reservation.findByPk(req.params.id, { include: [{ model: Room, as: 'room' }] });
+    if (!reservation) return res.status(404).json({ message: 'Reservation not found' });
+    if (reservation.status !== 'checked_out') {
+      return res.status(400).json({ message: 'Only a checked-out reservation can be reopened' });
+    }
+    const outAt = reservation.actual_check_out ? dayjs(reservation.actual_check_out) : null;
+    if (!outAt || dayjs().diff(outAt, 'hour', true) > UNDO_CHECKOUT_HOURS) {
+      return res.status(400).json({ message: `Check-out can only be undone within ${UNDO_CHECKOUT_HOURS} hours` });
+    }
+    const otherGuest = await Reservation.findOne({
+      where: { room_id: reservation.room_id, status: 'checked_in', id: { [Op.ne]: reservation.id } },
+    });
+    if (otherGuest) {
+      return res.status(400).json({ message: `Room ${reservation.room?.room_number || ''} is now occupied by ${otherGuest.reservation_number}. Move this guest to another room first.` });
+    }
+
+    const prev = { status: reservation.status, actual_check_out: reservation.actual_check_out };
+    await reservation.update({ status: 'checked_in', actual_check_out: null });
+
+    if (reservation.room) {
+      // Guest is back in the room: occupied, and drop the checkout-cleaning task if not started
+      await reservation.room.update({ status: 'occupied', cleanliness_status: 'clean' });
+    }
+    if (HousekeepingTask) {
+      await HousekeepingTask.destroy({
+        where: {
+          room_id: reservation.room_id,
+          status: 'pending',
+          notes: `Checkout cleaning for reservation ${reservation.reservation_number}`,
+        },
+      });
+    }
+    if (CheckoutHistory) {
+      await CheckoutHistory.destroy({ where: { reservation_id: reservation.id } }).catch(() => {});
+    }
+    if (req.db.AuditLog) {
+      await logAudit(req.db.AuditLog, {
+        action: 'undo_check_out', entity_type: 'Reservation', entity_id: reservation.id,
+        user_id: req.user?.id, ip_address: req.ip,
+        old_values: prev, new_values: { status: 'checked_in', actual_check_out: null },
+      });
+    }
+    inventorySync.handleInventoryChange(req.db, reservation.id).catch(() => {});
+    res.json({ message: 'Check-out undone — guest is checked in again', id: reservation.id });
+  } catch (error) {
+    next(error);
+  }
+};
+
 // PATCH /:id/ota-payment — switch an OTA booking between prepaid and pay-at-hotel
 const setOtaPayment = async (req, res, next) => {
   try {
@@ -2236,6 +2295,7 @@ const checkOutSummaryPdf = async (req, res, next) => {
 
 module.exports = {
   setOtaPayment,
+  undoCheckOut,
   list,
   create,
   getById,
