@@ -1,7 +1,45 @@
 const { Op } = require('sequelize');
 const dayjs = require('dayjs');
 const { getPagination, getPagingData } = require('../utils/pagination');
-const { recalculateBillingTotals, createEmptyBilling, createReservationBillingItems } = require('../utils/billingUtils');
+const { recalculateBillingTotals, createEmptyBilling, createReservationBillingItems, derivePaymentStatus } = require('../utils/billingUtils');
+
+const PAYMENT_METHODS = ['cash', 'card', 'upi', 'bank_transfer'];
+
+// Record an advance as a real Payment row (creating the reservation's bill if needed),
+// so it shows in Billing → Payment History, the Cash Ledger and Shift Handover (Format A).
+const recordAdvancePayment = async (db, reservation, amount, method, transactionRef) => {
+  const { Billing, Payment } = db;
+  amount = Math.round((parseFloat(amount) || 0) * 100) / 100;
+  if (amount <= 0) return null;
+  const paymentMethod = PAYMENT_METHODS.includes(method) ? method : 'cash';
+  let billing = await Billing.findOne({ where: { reservation_id: reservation.id } });
+  if (!billing) {
+    billing = await createEmptyBilling(Billing, {
+      reservation_id: reservation.id,
+      guest_id: reservation.guest_id,
+      invoice_number: 'INV-' + Date.now() + '-' + reservation.id,
+      paid_amount: 0,
+    });
+  }
+  const payment = await Payment.create({
+    billing_id: billing.id,
+    amount,
+    payment_method: paymentMethod,
+    payment_type: 'payment',
+    notes: 'Advance / Deposit',
+    ...(transactionRef ? { transaction_ref: String(transactionRef).slice(0, 100) } : {}),
+  });
+  const paidAmount = Math.round(((parseFloat(billing.paid_amount) || 0) + amount) * 100) / 100;
+  const grandTotal = parseFloat(billing.grand_total) || 0;
+  await billing.update({
+    paid_amount: paidAmount,
+    ...(grandTotal > 0 ? {
+      balance_due: Math.round((grandTotal - paidAmount) * 100) / 100,
+      payment_status: derivePaymentStatus(paidAmount, grandTotal),
+    } : {}),
+  });
+  return payment;
+};
 const { getDueCheckout, STAY_POLICY_TEXT } = require('../utils/stayTimes');
 const OTA_PAYMENT_MODES = ['prepaid', 'pay_at_hotel'];
 // OTA inventory sync disabled — not using channel manager currently
@@ -318,6 +356,16 @@ const create = async (req, res, next) => {
         }
         return results;
       });
+
+      // Advance (held on the primary reservation) → Payment row, so it reaches Cash Ledger / Format A
+      const groupAdvance = parseFloat(createdReservations[0]?.advance_paid) || 0;
+      if (groupAdvance > 0) {
+        try {
+          await recordAdvancePayment(req.db, createdReservations[0], groupAdvance, payment_mode);
+        } catch (e) {
+          console.warn('Failed to log group advance payment', e?.message);
+        }
+      }
 
       // Sync inventory for all
       createdReservations.forEach(r => inventorySync.handleInventoryChange(req.db, r.id).catch(() => {}));
@@ -637,6 +685,7 @@ const update = async (req, res, next) => {
     }
 
     const previousGuestId = reservation.guest_id;
+    const previousAdvance = parseFloat(reservation.advance_paid) || 0;
     await reservation.update({
       ...updBody,
       ...compUpdate,
@@ -657,6 +706,15 @@ const update = async (req, res, next) => {
         { where: { room_id: reservation.room_id, guest_id: previousGuestId } }
       ));
       await Promise.all(updates);
+    }
+
+    // Advance increased (e.g. Billing → Collect Advance) → record the difference as a Payment
+    if (req.body.advance_paid !== undefined) {
+      const advanceDelta = (parseFloat(req.body.advance_paid) || 0) - previousAdvance;
+      if (advanceDelta > 0) {
+        await recordAdvancePayment(req.db, reservation, advanceDelta,
+          req.body.payment_method || req.body.payment_mode, req.body.transaction_ref || req.body.reference);
+      }
     }
 
     // Sync inventory after update

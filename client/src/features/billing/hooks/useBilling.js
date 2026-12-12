@@ -231,8 +231,11 @@ export default function useBilling() {
     }
     try {
       setAdvanceSubmitting(true);
+      // Server records the increase as a Payment (shows in Cash Ledger / Format A)
       await api.put(`/reservations/${selectedReservation.id}`, {
         advance_paid: (parseFloat(selectedReservation.advance_paid) || 0) + Number(advanceData.amount),
+        payment_method: advanceData.payment_method || 'upi',
+        transaction_ref: advanceData.reference || undefined,
       });
       toast.success(`Advance of ${formatCurrency(Number(advanceData.amount))} collected for Room ${selectedReservation.room?.room_number || '-'}`);
       setShowAdvanceModal(false);
@@ -254,25 +257,13 @@ export default function useBilling() {
     }
     setPaymentSubmitting(true);
     try {
-      // Update reservation advance_paid
+      // Update reservation advance_paid — the server records the increase as a Payment
+      // (creating the bill if needed) so it shows in Cash Ledger / Format A
       await api.put(`/reservations/${selectedReservation.id}`, {
         advance_paid: (parseFloat(selectedReservation.advance_paid) || 0) + Number(paymentData.amount),
+        payment_method: paymentData.payment_method || 'cash',
+        transaction_ref: paymentData.transaction_ref || undefined,
       });
-      // Create a Payment record on the reservation's billing so it shows in cash ledger / Format A
-      const billingId = selectedReservation.billing?.id;
-      if (billingId) {
-        try {
-          await api.post(`/billing/${billingId}/payments`, {
-            amount: Number(paymentData.amount),
-            payment_method: paymentData.payment_method || 'cash',
-            payment_type: 'payment',
-            reference_number: paymentData.transaction_ref,
-            notes: 'Advance / Deposit',
-          });
-        } catch (e) {
-          console.warn('Failed to log advance in payments table', e);
-        }
-      }
       toast.success(`Advance of ${formatCurrency(Number(paymentData.amount))} collected for Room ${selectedReservation.room?.room_number || '-'}`);
       setShowPaymentModal(false);
       setSelectedReservation(null);
