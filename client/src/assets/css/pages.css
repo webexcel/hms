@@ -5234,3 +5234,49 @@
 .fd-room.occupied.fd-overdue .fd-room-stay, .fd-room.reserved.fd-overdue .fd-room-stay {
     color: #7f1d1d !important;
 }
+
+/* ---- Reservations timeline: booked rooms fully highlighted (matches Front Desk colours) ---- */
+.timeline-booking {
+    top: 3px;
+    height: calc(100% - 6px);
+    border-radius: 6px;
+    font-size: 0.75rem;
+    font-weight: 700;
+    border: 1px solid rgba(0, 0, 0, 0.15);
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.18);
+}
+.timeline-booking .booking-icon { font-size: 0.7rem; opacity: 0.9; }
+.timeline-booking .booking-room { opacity: 0.85; }
+.timeline-booking.confirmed {
+    background: linear-gradient(135deg, #f59e0b, #d97706);
+    border-color: #b45309;
+}
+.timeline-booking.pending {
+    background: repeating-linear-gradient(135deg, #f59e0b 0 8px, #fbbf24 8px 16px);
+    border: 1px dashed #b45309;
+    color: #78350f;
+}
+.timeline-booking.checked-in {
+    background: linear-gradient(135deg, #2563eb, #1d4ed8);
+    border-color: #1e40af;
+}
+.legend-dot.confirmed { background: #f59e0b; }
+.legend-dot.pending { background: repeating-linear-gradient(135deg, #f59e0b 0 3px, #fbbf24 3px 6px); }
+.legend-dot.checked-in { background: #2563eb; }
+
+/* Room column: whole cell coloured when the room is reserved / occupied today */
+.timeline-room.reserved,
+[data-theme="dark"] .timeline-room.reserved {
+    background: linear-gradient(135deg, #f59e0b, #d97706);
+    border-right-color: #b45309;
+}
+.timeline-room.occupied,
+[data-theme="dark"] .timeline-room.occupied {
+    background: linear-gradient(135deg, #2563eb, #1d4ed8);
+    border-right-color: #1e40af;
+}
+.timeline-room.reserved .room-num, .timeline-room.occupied .room-num,
+[data-theme="dark"] .timeline-room.reserved .room-num, [data-theme="dark"] .timeline-room.occupied .room-num { color: #fff; }
+.timeline-room.reserved .room-type, .timeline-room.occupied .room-type { color: rgba(255, 255, 255, 0.9); }
+.timeline-row.row-reserved .timeline-slots { background: rgba(245, 158, 11, 0.06); }
+.timeline-row.row-occupied .timeline-slots { background: rgba(37, 99, 235, 0.05); }

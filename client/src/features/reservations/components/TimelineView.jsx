@@ -23,6 +23,19 @@ export default function TimelineView({ reservations, rooms, timelineStart, onPre
     });
   };
 
+  // Room status today (same colours as the Front Desk room grid)
+  const getRoomTodayStatus = (bookings) => {
+    const t = dayjs().startOf('day');
+    const todays = bookings.filter((res) => {
+      const ci = dayjs(res.check_in).startOf('day');
+      const co = dayjs(res.check_out).startOf('day');
+      return !ci.isAfter(t) && (co.isAfter(t) || (res.status === 'checked_in' && !co.isBefore(t)));
+    });
+    if (todays.some((r) => r.status === 'checked_in')) return 'occupied';
+    if (todays.some((r) => r.status === 'confirmed' || r.status === 'pending')) return 'reserved';
+    return '';
+  };
+
   const getGuestShortName = (res) => {
     const name = res.guest_name || (res.guest ? `${res.guest.first_name || ''} ${res.guest.last_name || ''}`.trim() : '') || 'Guest';
     const parts = name.split(' ').filter(Boolean);
@@ -69,9 +82,10 @@ export default function TimelineView({ reservations, rooms, timelineStart, onPre
           <div className="timeline-body">
             {calendarRooms.map((room) => {
               const bookings = getBookingsForRoom(room.id);
+              const todayStatus = getRoomTodayStatus(bookings);
               return (
-                <div className="timeline-row" key={room.id}>
-                  <div className="timeline-room">
+                <div className={`timeline-row${todayStatus ? ` row-${todayStatus}` : ''}`} key={room.id}>
+                  <div className={`timeline-room${todayStatus ? ` ${todayStatus}` : ''}`} title={todayStatus ? `Today: ${capitalize(todayStatus)}` : undefined}>
                     <div className="room-num">{room.room_number || room.number}</div>
                     <div className="room-type">{room.type || room.room_type || 'Standard'}</div>
                   </div>
@@ -95,6 +109,8 @@ export default function TimelineView({ reservations, rooms, timelineStart, onPre
                           style={{ left: `${startOffset * slotWidth}px`, width: `${span * slotWidth - 4}px` }}
                           title={`${res.guest_name || 'Guest'} — ${capitalize(res.status)} — ${dayjs(res.check_in).format('MMM D')} to ${dayjs(res.check_out).format('MMM D')}`}
                         >
+                          {(res.status === 'confirmed' || res.status === 'pending') && <i className="bi bi-bookmark-fill booking-icon"></i>}
+                          {res.status === 'checked_in' && <i className="bi bi-person-fill booking-icon"></i>}
                           <span className="booking-guest">{getGuestShortName(res)}</span>
                           <span className="booking-room">#{room.room_number}</span>
                         </div>
@@ -108,9 +124,9 @@ export default function TimelineView({ reservations, rooms, timelineStart, onPre
         </div>
       </div>
       <div className="timeline-legend">
-        <span className="legend-item"><span className="legend-dot confirmed"></span> Confirmed</span>
+        <span className="legend-item"><span className="legend-dot confirmed"></span> Reserved</span>
         <span className="legend-item"><span className="legend-dot pending"></span> Pending</span>
-        <span className="legend-item"><span className="legend-dot checked-in"></span> Checked In</span>
+        <span className="legend-item"><span className="legend-dot checked-in"></span> Checked In (Occupied)</span>
         <span className="legend-item"><span className="legend-dot checked-out"></span> Checked Out</span>
       </div>
     </div>
