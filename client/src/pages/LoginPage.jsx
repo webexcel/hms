@@ -15,6 +15,15 @@ export default function LoginPage() {
   const { login } = useAuth();
   const navigate = useNavigate();
 
+  // Arrived here because the session expired / token became invalid
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('expired')) {
+      toast.error('Your session has expired. Please log in again.', { id: 'session-expired' });
+      window.history.replaceState(null, '', '/login');
+    }
+  }, []);
+
   useEffect(() => {
     api.get('/tenants').then(({ data }) => {
       setTenants(data);
@@ -46,7 +55,10 @@ export default function LoginPage() {
         // No pending handover or endpoint error — proceed normally
       }
 
-      navigate('/front-desk');
+      // Return to the page the user was on when the session expired
+      let back = null;
+      try { back = sessionStorage.getItem('postLoginRedirect'); sessionStorage.removeItem('postLoginRedirect'); } catch { /* ignore */ }
+      navigate(back && back.startsWith('/') && !back.startsWith('/login') ? back : '/front-desk');
     } catch (err) {
       toast.error(err.response?.data?.error || err.response?.data?.message || 'Login failed');
     } finally {

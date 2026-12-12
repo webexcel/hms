@@ -25,6 +25,22 @@ api.interceptors.request.use((config) => {
 
 let isRefreshing = false;
 let failedQueue = [];
+let redirectingToLogin = false;
+
+// Session is no longer valid (token invalid/expired and refresh failed, user deactivated, etc.):
+// drop the token and send the user to the login page, remembering where they were.
+function redirectToLogin() {
+  accessToken = null;
+  if (redirectingToLogin) return;
+  const { pathname, search } = window.location;
+  if (pathname === '/login') return;
+  redirectingToLogin = true;
+  try { sessionStorage.setItem('postLoginRedirect', pathname + search); } catch { /* ignore */ }
+  window.location.replace('/login?expired=1');
+}
+
+// While the page is being redirected, keep failed calls pending so screens don't flash error toasts
+const pendingForever = () => new Promise(() => {});
 
 function processQueue(error, token = null) {
   failedQueue.forEach(prom => {
@@ -44,33 +60,38 @@ api.interceptors.response.use(
       return Promise.reject(error);
     }
 
+    if (error.response?.status === 401 && originalRequest._retry) {
+      // Still unauthorized even with a freshly refreshed token
+      redirectToLogin();
+      return pendingForever();
+    }
+
     if (error.response?.status === 401 && !originalRequest._retry) {
       if (isRefreshing) {
         return new Promise((resolve, reject) => {
           failedQueue.push({ resolve, reject });
         }).then(token => {
+          originalRequest._retry = true;
           originalRequest.headers.Authorization = `Bearer ${token}`;
           return api(originalRequest);
-        });
+        }, () => pendingForever());
       }
 
       originalRequest._retry = true;
       isRefreshing = true;
 
       try {
-        const { data } = await axios.post('/api/v1/auth/refresh', {}, { withCredentials: true });
+        const { data } = await axios.post(api.defaults.baseURL + '/auth/refresh', {}, { withCredentials: true });
         accessToken = data.accessToken;
         processQueue(null, data.accessToken);
         originalRequest.headers.Authorization = `Bearer ${data.accessToken}`;
         return api(originalRequest);
       } catch (refreshError) {
         processQueue(refreshError, null);
-        accessToken = null;
-        // Redirect to login when token is fully invalid
-        if (window.location.pathname !== '/login') {
-          window.location.href = '/login';
-        }
-        return Promise.reject(refreshError);
+        // Refresh failed → the session is gone: go to the login page
+        if (window.location.pathname === '/login') return Promise.reject(refreshError);
+        redirectToLogin();
+        return pendingForever();
       } finally {
         isRefreshing = false;
       }
