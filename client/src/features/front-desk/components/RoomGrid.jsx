@@ -1,7 +1,7 @@
 import { STATUS_FILTERS, LEGEND_ITEMS } from '../hooks/useFrontDesk';
 import { capitalize } from '../../../utils/formatters';
 import { getDueCheckout, formatDue } from '../../../utils/stayTimes';
-import { getOtaPayer } from '../../../utils/otaPayer';
+import { getOtaPayer, getOtaTag } from '../../../utils/otaPayer';
 
 const ROOM_TYPE_COLORS = {
   standard: '#3b82f6',          // blue
@@ -112,7 +112,7 @@ export default function RoomGrid({ activeFilter, setActiveFilter, sortedFloors, 
                           ) : getOtaPayer(res.source) && (
                             <span title={`${getOtaPayer(res.source)} booking — balance is paid by ${getOtaPayer(res.source)}`}
                               style={{ position: 'absolute', top: 4, right: 4, background: '#7c3aed', color: '#fff', fontSize: 9, fontWeight: 800, padding: '1px 5px', borderRadius: 3, letterSpacing: 0.5 }}>
-                              {getOtaPayer(res.source).toUpperCase()}
+                              {getOtaTag(res.source)}
                             </span>
                           )}
                         </>
