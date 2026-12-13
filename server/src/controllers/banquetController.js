@@ -423,7 +423,8 @@ const addPayment = async (req, res, next) => {
     const due = r2(grand - paidBefore);
     if (due <= 0) throw bad('Nothing due on this booking');
     if (amount > due) throw bad(`₹${amount} is more than the balance ₹${due}`);
-    const isAdvance = booking.status === 'booked' && booking.event_date > istToday();
+    // Everything collected until the event is marked done counts as advance
+    const isAdvance = booking.status === 'booked';
     await Payment.create({
       billing_id: billing.id,
       amount,
