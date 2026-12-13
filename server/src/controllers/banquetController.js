@@ -107,6 +107,33 @@ async function loadBooking(db, id) {
   });
 }
 
+/**
+ * Negotiated final amount (incl. GST): put the difference from the list price on the bill as a
+ * pre-GST discount so the grand total lands exactly on `agreed`. Empty / 0 clears it.
+ */
+async function applyAgreedTotal(BillingItem, billing, agreedRaw, transaction) {
+  const opts = transaction ? { transaction } : {};
+  const agreed = Math.round(parseFloat(agreedRaw) || 0);
+  if (!(agreed > 0)) {
+    await recalculateBillingTotals(billing, BillingItem, { ...opts, discountAmount: 0 });
+    return billing;
+  }
+  await recalculateBillingTotals(billing, BillingItem, { ...opts, discountAmount: 0 });
+  const listTotal = parseFloat(billing.grand_total) || 0;
+  if (agreed > listTotal) throw bad(`Agreed total ₹${agreed} is more than the bill ₹${listTotal} — raise the rates on the bill instead`);
+  if (agreed === listTotal) return billing;
+  const sub = parseFloat(billing.subtotal) || 0;
+  const gstFactor = 1 + ((parseFloat(billing.cgst_amount) || 0) + (parseFloat(billing.sgst_amount) || 0)) / (sub || 1);
+  let disc = r2(sub - Math.floor((agreed / gstFactor) * 100) / 100);
+  for (let i = 0; i < 6; i++) {
+    await recalculateBillingTotals(billing, BillingItem, { ...opts, discountAmount: Math.min(Math.max(disc, 0), sub) });
+    const got = parseFloat(billing.grand_total) || 0;
+    if (got === agreed) break;
+    disc = r2(disc + (got > agreed ? 0.01 : -0.01) * Math.max(1, Math.abs(got - agreed) * 50));
+  }
+  return billing;
+}
+
 const sendError = (res, next, error) => (error.status ? res.status(error.status).json({ message: error.message }) : next(error));
 
 // GET /config
@@ -197,7 +224,6 @@ const create = async (req, res, next) => {
     if (!sess) throw bad('Pick a session');
     const hallRate = b.hall_rate != null && b.hall_rate !== '' ? r2(b.hall_rate) : r2(sess.rate);
     if (hallRate < 0) throw bad('Hall rate cannot be negative');
-    if (hallRate !== r2(sess.rate) && !String(b.rate_reason || '').trim()) throw bad('Give a reason for changing the hall rate');
     const extras = (Array.isArray(b.extras) ? b.extras : []).filter(e => e && String(e.name || '').trim() && r2(e.rate) > 0);
     const advance = r2(b.advance_amount);
     if (advance < 0) throw bad('Advance cannot be negative');
@@ -208,7 +234,7 @@ const create = async (req, res, next) => {
 
     t = await sequelize.transaction();
     const guest = await findOrCreateGuest(db, { customer_name, phone, company_name: b.company_name, gstin: b.gstin }, t);
-    const notesParts = [b.notes && String(b.notes).trim(), hallRate !== r2(sess.rate) ? `Hall rate ₹${hallRate} instead of ₹${r2(sess.rate)}: ${String(b.rate_reason).trim()}` : null].filter(Boolean);
+    const notesParts = [b.notes && String(b.notes).trim(), String(b.rate_reason || '').trim() ? `Rate note: ${String(b.rate_reason).trim()}` : null].filter(Boolean);
     const booking = await BanquetBooking.create({
       event_date: b.event_date,
       session: sess.key,
@@ -236,6 +262,7 @@ const create = async (req, res, next) => {
     await BillingItem.create({ billing_id: billing.id, date: today, ...hallLine(config, sess, hallRate) }, { transaction: t });
     for (const ex of extras) await BillingItem.create({ billing_id: billing.id, date: today, ...extraLine(config, ex) }, { transaction: t });
     await recalculateBillingTotals(billing, BillingItem, { transaction: t });
+    if (b.agreed_total != null && b.agreed_total !== '') await applyAgreedTotal(BillingItem, billing, b.agreed_total, t);
 
     if (advance > 0) {
       if (advance > parseFloat(billing.grand_total)) throw bad(`Advance ₹${advance} is more than the total ₹${billing.grand_total}`);
@@ -313,11 +340,14 @@ const update = async (req, res, next) => {
       const billingPatch = {};
       if (moved) billingPatch.due_date = newDate;
       if (b.gstin !== undefined && patch.gstin && !billing.gst_bill_number) billingPatch.gst_bill_number = 'GST';
-      // A session change sets the hall line to the new session's rate, unless a rate is given
+      // Session change: a standard rent follows the new session's rate; a negotiated rent is kept
+      // (change it on the bill if the deal changes). A given hall_rate always wins.
       const hall = await BillingItem.findOne({ where: { billing_id: billing.id, description: { [Op.like]: `${HALL_PREFIX}%` } } });
       const rateGiven = b.hall_rate != null && b.hall_rate !== '';
       if (hall && (newSessionKey !== before.session || rateGiven)) {
-        const rate = rateGiven ? r2(b.hall_rate) : r2(sess.rate);
+        const oldStd = r2((findSession(config, before.session) || {}).rate);
+        const cur = r2(hall.unit_price);
+        const rate = rateGiven ? r2(b.hall_rate) : (cur === oldStd ? r2(sess.rate) : cur);
         await hall.update(hallLine(config, sess, rate));
       }
       if (Object.keys(billingPatch).length) await billing.update(billingPatch);
@@ -446,7 +476,62 @@ const setStatus = async (req, res, next) => {
   } catch (error) { sendError(res, next, error); }
 };
 
+// PUT /:id/items/:itemId — change a charge's rate / qty / name (deal renegotiated)
+const updateItem = async (req, res, next) => {
+  const db = req.db;
+  try {
+    const { BanquetBooking, Billing, BillingItem } = db;
+    const booking = await BanquetBooking.findByPk(req.params.id);
+    if (!booking || !booking.billing_id) return res.status(404).json({ message: 'Banquet booking not found' });
+    if (booking.status === 'cancelled') throw bad('This booking is cancelled');
+    const item = await BillingItem.findOne({ where: { id: req.params.itemId, billing_id: booking.billing_id } });
+    if (!item) return res.status(404).json({ message: 'Charge not found' });
+    const { rate, quantity, name } = req.body || {};
+    const unit = rate != null && rate !== '' ? r2(rate) : r2(item.unit_price);
+    const qty = quantity != null && quantity !== '' ? Math.max(1, parseInt(quantity) || 1) : (parseFloat(item.quantity) || 1);
+    if (unit < 0) throw bad('Rate cannot be negative');
+    const isHall = String(item.description).startsWith(HALL_PREFIX);
+    const patch = { unit_price: unit, quantity: isHall ? 1 : qty, amount: r2(unit * (isHall ? 1 : qty)) };
+    if (!isHall && name && String(name).trim()) patch.description = String(name).trim().slice(0, 200);
+    const old = { description: item.description, unit_price: item.unit_price, quantity: item.quantity };
+    await item.update(patch);
+    const billing = await Billing.findByPk(booking.billing_id);
+    await recalculateBillingTotals(billing, BillingItem);
+    if (db.AuditLog) {
+      logAudit(db.AuditLog, {
+        action: 'banquet_rate_change', entity_type: 'BanquetBooking', entity_id: booking.id,
+        user_id: req.user?.id, ip_address: req.ip, old_values: old, new_values: patch,
+      }).catch(() => {});
+    }
+    res.json({ message: `${patch.description || item.description}: ₹${patch.amount}. New total ₹${billing.grand_total}`, booking: await loadBooking(db, booking.id) });
+  } catch (error) { sendError(res, next, error); }
+};
+
+// PUT /:id/agreed-total — { amount } final price incl. GST; empty clears the adjustment
+const setAgreedTotal = async (req, res, next) => {
+  const db = req.db;
+  try {
+    const { BanquetBooking, Billing, BillingItem } = db;
+    const booking = await BanquetBooking.findByPk(req.params.id);
+    if (!booking || !booking.billing_id) return res.status(404).json({ message: 'Banquet booking not found' });
+    if (booking.status === 'cancelled') throw bad('This booking is cancelled');
+    const billing = await Billing.findByPk(booking.billing_id);
+    const before = parseFloat(billing.grand_total);
+    await applyAgreedTotal(BillingItem, billing, req.body?.amount);
+    const paid = parseFloat(billing.paid_amount) || 0;
+    if (db.AuditLog) {
+      logAudit(db.AuditLog, {
+        action: 'banquet_agreed_total', entity_type: 'BanquetBooking', entity_id: booking.id,
+        user_id: req.user?.id, ip_address: req.ip, old_values: { grand_total: before }, new_values: { grand_total: billing.grand_total, discount: billing.discount_amount },
+      }).catch(() => {});
+    }
+    const extra = paid > parseFloat(billing.grand_total) ? ` — ₹${r2(paid - billing.grand_total)} already paid over this; refund it in Billing` : '';
+    res.json({ message: `Total is now ₹${billing.grand_total}${extra}`, booking: await loadBooking(db, booking.id) });
+  } catch (error) { sendError(res, next, error); }
+};
+
 module.exports = {
   getConfig, saveConfig, list, getById, create, update, addItem, removeItem, addPayment, setStatus,
+  updateItem, setAgreedTotal,
   loadConfig,
 };

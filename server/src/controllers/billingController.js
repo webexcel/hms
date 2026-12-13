@@ -601,6 +601,16 @@ const generatePdf = async (req, res, next) => {
     doc.text(`Subtotal:`, 380, rowY);
     doc.text(`${parseFloat(billing.subtotal || 0).toFixed(2)}`, col5, rowY);
     rowY += 18;
+    const pdfDiscount = parseFloat(billing.discount_amount || 0);
+    if (pdfDiscount > 0) {
+      doc.font('Helvetica').fontSize(9);
+      doc.text(`Less: Discount:`, 380, rowY);
+      doc.text(`-${pdfDiscount.toFixed(2)}`, col5, rowY);
+      rowY += 15;
+      doc.text(`Taxable Value:`, 380, rowY);
+      doc.text(`${(parseFloat(billing.subtotal || 0) - pdfDiscount).toFixed(2)}`, col5, rowY);
+      rowY += 18;
+    }
 
     // GST breakdown
     doc.font('Helvetica').fontSize(9);
@@ -741,18 +751,25 @@ const getInvoice = async (req, res, next) => {
     const sgstTotal = parseFloat(billing.sgst_amount || 0);
     const totalTax = cgstTotal + sgstTotal;
 
+    // Bill discount (OM discount / banquet agreed price) is spread over all lines before GST,
+    // the same way recalculateBillingTotals does — so tax lines here match the grand total.
+    const listSubtotal = items.reduce((s, it) => s + (parseFloat(it.amount) || 0), 0);
+    const billDiscount = Math.min(parseFloat(billing.discount_amount || 0), listSubtotal);
+    const discountRatio = listSubtotal > 0 ? Math.max(0, listSubtotal - billDiscount) / listSubtotal : 1;
+
     // Build per-rate tax breakup
     const taxBreakup = {};
     const invoiceItems = items.map((item) => {
       const amount = parseFloat(item.amount || 0);
-      const gstRate = item.gst_rate || getGstRateByItemType(item.item_type, amount);
-      const gstResult = calculateGst(amount, gstRate);
+      const taxable = Math.round(amount * discountRatio * 100) / 100;
+      const gstRate = item.gst_rate != null ? item.gst_rate : getGstRateByItemType(item.item_type, amount);
+      const gstResult = calculateGst(taxable, gstRate);
 
       // Accumulate tax breakup by rate
       if (!taxBreakup[gstRate]) {
         taxBreakup[gstRate] = { rate: gstRate, taxable_amount: 0, cgst: 0, sgst: 0, total_tax: 0 };
       }
-      taxBreakup[gstRate].taxable_amount += amount;
+      taxBreakup[gstRate].taxable_amount += taxable;
       taxBreakup[gstRate].cgst += gstResult.cgst;
       taxBreakup[gstRate].sgst += gstResult.sgst;
       taxBreakup[gstRate].total_tax += gstResult.totalGst;
@@ -764,11 +781,13 @@ const getInvoice = async (req, res, next) => {
         quantity: item.quantity,
         rate: amount / (item.quantity || 1),
         amount,
+        discount: Math.round((amount - taxable) * 100) / 100,
+        taxable,
         gst_rate: gstRate,
         cgst: gstResult.cgst,
         sgst: gstResult.sgst,
         total_gst: gstResult.totalGst,
-        total: amount + gstResult.totalGst,
+        total: taxable + gstResult.totalGst,
       };
     });
 
@@ -821,6 +840,8 @@ const getInvoice = async (req, res, next) => {
       items: invoiceItems,
       tax_breakup: Object.values(taxBreakup).sort((a, b) => a.rate - b.rate),
       subtotal,
+      discount: Math.round(billDiscount * 100) / 100,
+      taxable_value: Math.round((subtotal - billDiscount) * 100) / 100,
       cgst: cgstTotal,
       sgst: sgstTotal,
       total_gst: totalTax,

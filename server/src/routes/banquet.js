@@ -13,7 +13,9 @@ router.post('/', banquetController.create);
 router.get('/:id', banquetController.getById);
 router.put('/:id', banquetController.update);
 router.post('/:id/items', banquetController.addItem);
+router.put('/:id/items/:itemId', banquetController.updateItem);
 router.delete('/:id/items/:itemId', banquetController.removeItem);
+router.put('/:id/agreed-total', banquetController.setAgreedTotal);
 router.post('/:id/payments', banquetController.addPayment);
 router.put('/:id/status', banquetController.setStatus);
 

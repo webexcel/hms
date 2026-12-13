@@ -20,9 +20,9 @@ export default function BanquetBookingModal({ show, onHide, config, bookings, bo
   const isEdit = !!booking;
   const [form, setForm] = useState(blank(defaultDate));
   const [extras, setExtras] = useState([]); // [{name, quantity, rate}]
-  const [rateOn, setRateOn] = useState(false);
-  const [hallRate, setHallRate] = useState('');
+  const [hallRate, setHallRate] = useState(''); // '' = standard rate of the session
   const [rateReason, setRateReason] = useState('');
+  const [agreed, setAgreed] = useState(''); // final amount incl. GST, optional
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
@@ -35,13 +35,14 @@ export default function BanquetBookingModal({ show, onHide, config, bookings, bo
     } else {
       setForm(blank(defaultDate));
     }
-    setExtras([]); setRateOn(false); setHallRate(''); setRateReason('');
+    setExtras([]); setHallRate(''); setRateReason(''); setAgreed('');
   }, [show, booking, defaultDate]);
 
   const set = (k, v) => setForm(f => ({ ...f, [k]: v }));
   const sess = sessionOf(config, form.session);
   const stdRate = parseFloat(sess?.rate) || 0;
-  const effRate = rateOn && hallRate !== '' ? parseFloat(hallRate) || 0 : stdRate;
+  const effRate = hallRate !== '' ? parseFloat(hallRate) || 0 : stdRate;
+  const negotiated = hallRate !== '' && effRate !== stdRate;
   const est = estimateTotal(config, [effRate, ...extras.map(e => (parseFloat(e.rate) || 0) * (parseInt(e.quantity) || 1))]);
   const dayBookings = (bookings || []).filter(b => String(b.event_date).slice(0, 10) === form.event_date);
   const capacity = parseInt(config?.capacity) || 0;
@@ -59,13 +60,16 @@ export default function BanquetBookingModal({ show, onHide, config, bookings, bo
     if (!form.phone.trim()) return toast.error('Enter the contact number');
     if (!form.event_date) return toast.error('Pick the event date');
     if (!form.session) return toast.error('Pick a session');
-    if (rateOn && hallRate !== '' && parseFloat(hallRate) !== stdRate && !rateReason.trim()) return toast.error('Give a reason for the hall rate');
+    const agreedNum = parseFloat(agreed) || 0;
+    if (agreedNum > est.total) return toast.error(`Agreed total is more than the bill ${formatCurrency(est.total)} — raise the hall rent instead`);
+    const finalTotal = agreedNum > 0 ? agreedNum : est.total;
     const adv = parseFloat(form.advance_amount) || 0;
-    if (!isEdit && adv > est.total) return toast.error(`Advance is more than the total ${formatCurrency(est.total)}`);
+    if (!isEdit && adv > finalTotal) return toast.error(`Advance is more than the total ${formatCurrency(finalTotal)}`);
     try {
       setSaving(true);
       const body = { ...form };
-      if (rateOn && hallRate !== '') { body.hall_rate = parseFloat(hallRate); body.rate_reason = rateReason; }
+      if (!isEdit && hallRate !== '') { body.hall_rate = parseFloat(hallRate); body.rate_reason = rateReason; }
+      if (!isEdit && agreedNum > 0) body.agreed_total = agreedNum;
       let res;
       if (isEdit) {
         delete body.advance_amount; delete body.payment_method; delete body.transaction_ref;
@@ -190,31 +194,27 @@ export default function BanquetBookingModal({ show, onHide, config, bookings, bo
             </div>
           )}
 
-          <div className="col-12">
-            <div style={{ background: '#faf5ff', border: '1px solid #e9d5ff', borderRadius: 10, padding: 12 }}>
-              <div className="form-check form-switch mb-0">
-                <input className="form-check-input" type="checkbox" id="bqRateToggle" checked={rateOn}
-                  onChange={e => { setRateOn(e.target.checked); if (!e.target.checked) { setHallRate(''); setRateReason(''); } }} />
-                <label className="form-check-label small fw-semibold" htmlFor="bqRateToggle" style={{ color: '#6b21a8' }}>
-                  {isEdit ? 'Change hall rate' : 'Different hall rate (negotiated)'}
-                </label>
-              </div>
-              {rateOn && (
-                <div className="row g-2 mt-1">
+          {!isEdit && (
+            <div className="col-12">
+              <div style={{ background: '#faf5ff', border: '1px solid #e9d5ff', borderRadius: 10, padding: 12 }}>
+                <div className="small fw-semibold mb-1" style={{ color: '#6b21a8' }}>Hall rent (as agreed with the customer)</div>
+                <div className="row g-2 align-items-center">
                   <div className="col-md-4">
                     <div className="input-group input-group-sm">
                       <span className="input-group-text">₹</span>
-                      <input type="number" min="0" className="form-control" placeholder={stdRate || ''} value={hallRate} onChange={e => setHallRate(e.target.value)} />
+                      <input type="number" min="0" className="form-control" placeholder={stdRate || 'Pick a session'} value={hallRate} onChange={e => setHallRate(e.target.value)} />
                     </div>
-                    <small className="text-muted">Standard {formatCurrency(stdRate)}, before GST</small>
+                    <small className="text-muted">{sess ? `Standard ${formatCurrency(stdRate)}` : 'Standard rate fills in'}, before GST</small>
                   </div>
-                  <div className="col-md-8">
-                    <input className="form-control form-control-sm" placeholder="Reason (e.g. repeat customer)" value={rateReason} onChange={e => setRateReason(e.target.value)} />
-                  </div>
+                  {negotiated && (
+                    <div className="col-md-8">
+                      <input className="form-control form-control-sm" placeholder="Note (optional, e.g. repeat customer)" value={rateReason} onChange={e => setRateReason(e.target.value)} />
+                    </div>
+                  )}
                 </div>
-              )}
+              </div>
             </div>
-          </div>
+          )}
 
           {!isEdit && (
             <div className="col-12">
@@ -225,7 +225,17 @@ export default function BanquetBookingModal({ show, onHide, config, bookings, bo
                 ))}
                 <div className="d-flex justify-content-between small"><span>GST ({config?.gst_rate}%)</span><span>{formatCurrency(est.gst)}</span></div>
                 <hr className="my-1" />
-                <div className="d-flex justify-content-between fw-bold" style={{ color: '#166534' }}><span>Total</span><span>{formatCurrency(est.total)}</span></div>
+                <div className="d-flex justify-content-between fw-bold" style={{ color: '#166534' }}><span>Total</span><span style={agreed ? { textDecoration: 'line-through', opacity: 0.6 } : {}}>{formatCurrency(est.total)}</span></div>
+                <div className="d-flex justify-content-between align-items-center mt-2">
+                  <span className="small" style={{ color: '#166534' }}>Agreed total incl. GST <span className="text-muted">(optional — if you settled on a round figure)</span></span>
+                  <div className="input-group input-group-sm" style={{ width: 150 }}>
+                    <span className="input-group-text">₹</span>
+                    <input type="number" min="0" className="form-control" value={agreed} placeholder={est.total || ''} onChange={e => setAgreed(e.target.value)} />
+                  </div>
+                </div>
+                {parseFloat(agreed) > 0 && parseFloat(agreed) < est.total && (
+                  <div className="small text-end text-muted">Discount {formatCurrency(est.total - parseFloat(agreed))} shown on the bill</div>
+                )}
               </div>
             </div>
           )}

@@ -32,7 +32,7 @@ export default function TaxBreakupTotals({ invoice, taxBreakup, payments, isPaid
                   ))}
                   <tr className="fw-bold" style={{ background: '#e9ecef' }}>
                     <td className="text-center">Total</td>
-                    <td className="text-end">{formatCurrency(invoice.subtotal)}</td>
+                    <td className="text-end">{formatCurrency(invoice.discount > 0 ? invoice.taxable_value : invoice.subtotal)}</td>
                     <td className="text-end">{formatCurrency(invoice.cgst)}</td>
                     <td className="text-end">{formatCurrency(invoice.sgst)}</td>
                     <td className="text-end">{formatCurrency(invoice.total_gst)}</td>
@@ -51,6 +51,18 @@ export default function TaxBreakupTotals({ invoice, taxBreakup, payments, isPaid
             <span>Sub Total:</span>
             <span>{formatCurrency(invoice.subtotal)}</span>
           </div>
+          {invoice.discount > 0 && (
+            <>
+              <div className="d-flex justify-content-between mb-2">
+                <span>Less: Discount</span>
+                <span>- {formatCurrency(invoice.discount)}</span>
+              </div>
+              <div className="d-flex justify-content-between mb-2">
+                <span>Taxable Value:</span>
+                <span>{formatCurrency(invoice.taxable_value)}</span>
+              </div>
+            </>
+          )}
           <div className="d-flex justify-content-between mb-2">
             <span>CGST:</span>
             <span>{formatCurrency(invoice.cgst)}</span>

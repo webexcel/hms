@@ -13,10 +13,12 @@ export default function BanquetDetailModal({ show, onHide, bookingId, config, on
   const [pay, setPay] = useState({ amount: '', payment_method: 'upi', transaction_ref: '' });
   const [extra, setExtra] = useState({ name: '', quantity: 1, rate: '' });
   const [showExtra, setShowExtra] = useState(false);
+  const [editItem, setEditItem] = useState(null); // { id, rate, quantity, name }
+  const [agreed, setAgreed] = useState(null); // null = closed, string while editing
 
   useEffect(() => {
     if (!show || !bookingId) return;
-    setBk(null); setShowExtra(false);
+    setBk(null); setShowExtra(false); setEditItem(null); setAgreed(null);
     get(`/banquet/${bookingId}`).then(r => setBk(r.data)).catch(() => {});
   }, [show, bookingId]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -57,6 +59,12 @@ export default function BanquetDetailModal({ show, onHide, bookingId, config, on
     if (await run(() => post(`/banquet/${bk.id}/items`, extra, { silent: true }))) {
       setExtra({ name: '', quantity: 1, rate: '' }); setShowExtra(false);
     }
+  };
+  const saveItem = async () => {
+    if (await run(() => put(`/banquet/${bk.id}/items/${editItem.id}`, editItem, { silent: true }))) setEditItem(null);
+  };
+  const saveAgreed = async (amount) => {
+    if (await run(() => put(`/banquet/${bk.id}/agreed-total`, { amount }, { silent: true }))) setAgreed(null);
   };
   const removeItem = (it) => {
     if (!window.confirm(`Remove "${it.description}" from the bill?`)) return;
@@ -109,22 +117,69 @@ export default function BanquetDetailModal({ show, onHide, bookingId, config, on
                 <table className="table table-sm align-middle mb-1">
                   <thead><tr className="small text-muted"><th>Charge</th><th className="text-center">Qty</th><th className="text-end">Rate</th><th className="text-end">Amount</th><th style={{ width: 30 }}></th></tr></thead>
                   <tbody>
-                    {items.map(it => (
-                      <tr key={it.id}>
-                        <td>{it.description}</td>
-                        <td className="text-center">{parseFloat(it.quantity)}</td>
-                        <td className="text-end">{formatCurrency(it.unit_price)}</td>
-                        <td className="text-end">{formatCurrency(it.amount)}</td>
-                        <td>{open && !String(it.description).startsWith('Hall Rent') && (
-                          <button className="btn btn-sm btn-link text-danger p-0" title="Remove" disabled={busy} onClick={() => removeItem(it)}><i className="bi bi-x-lg"></i></button>
-                        )}</td>
-                      </tr>
-                    ))}
+                    {items.map(it => {
+                      const isHall = String(it.description).startsWith('Hall Rent');
+                      if (editItem?.id === it.id) {
+                        return (
+                          <tr key={it.id} style={{ background: '#fffbeb' }}>
+                            <td>{isHall ? it.description : <input className="form-control form-control-sm" value={editItem.name} onChange={e => setEditItem({ ...editItem, name: e.target.value })} />}</td>
+                            <td style={{ width: 70 }}>{isHall ? <div className="text-center">1</div> : <input type="number" min="1" className="form-control form-control-sm" value={editItem.quantity} onChange={e => setEditItem({ ...editItem, quantity: e.target.value })} />}</td>
+                            <td style={{ width: 120 }}><input type="number" min="0" autoFocus className="form-control form-control-sm text-end" value={editItem.rate} onChange={e => setEditItem({ ...editItem, rate: e.target.value })} onKeyDown={e => e.key === 'Enter' && saveItem()} /></td>
+                            <td className="text-end">{formatCurrency((parseFloat(editItem.rate) || 0) * (isHall ? 1 : (parseInt(editItem.quantity) || 1)))}</td>
+                            <td className="text-nowrap">
+                              <button className="btn btn-sm btn-link text-success p-0 me-1" title="Save" disabled={busy} onClick={saveItem}><i className="bi bi-check-lg"></i></button>
+                              <button className="btn btn-sm btn-link text-secondary p-0" title="Cancel" onClick={() => setEditItem(null)}><i className="bi bi-x"></i></button>
+                            </td>
+                          </tr>
+                        );
+                      }
+                      return (
+                        <tr key={it.id}>
+                          <td>{it.description}</td>
+                          <td className="text-center">{parseFloat(it.quantity)}</td>
+                          <td className="text-end">{formatCurrency(it.unit_price)}</td>
+                          <td className="text-end">{formatCurrency(it.amount)}</td>
+                          <td className="text-nowrap">{open && (
+                            <>
+                              <button className="btn btn-sm btn-link p-0 me-1" title="Change rate" disabled={busy}
+                                onClick={() => setEditItem({ id: it.id, rate: parseFloat(it.unit_price), quantity: parseFloat(it.quantity), name: it.description })}>
+                                <i className="bi bi-pencil"></i>
+                              </button>
+                              {!isHall && <button className="btn btn-sm btn-link text-danger p-0" title="Remove" disabled={busy} onClick={() => removeItem(it)}><i className="bi bi-x-lg"></i></button>}
+                            </>
+                          )}</td>
+                        </tr>
+                      );
+                    })}
                     <tr className="small"><td colSpan={3} className="text-end text-muted">Subtotal</td><td className="text-end">{formatCurrency(bill.subtotal)}</td><td></td></tr>
+                    {parseFloat(bill.discount_amount) > 0 && (
+                      <tr className="small"><td colSpan={3} className="text-end text-muted">Discount (agreed price, before GST)</td><td className="text-end text-success">- {formatCurrency(bill.discount_amount)}</td><td></td></tr>
+                    )}
                     <tr className="small"><td colSpan={3} className="text-end text-muted">GST (CGST {formatCurrency(bill.cgst_amount)} + SGST {formatCurrency(bill.sgst_amount)})</td><td className="text-end">{formatCurrency((parseFloat(bill.cgst_amount) || 0) + (parseFloat(bill.sgst_amount) || 0))}</td><td></td></tr>
                     <tr className="fw-bold"><td colSpan={3} className="text-end">Total</td><td className="text-end">{formatCurrency(total)}</td><td></td></tr>
                   </tbody>
                 </table>
+                {open && (agreed === null ? (
+                  <div className="text-end mb-2">
+                    <button className="btn btn-sm btn-link p-0" onClick={() => setAgreed(String(Math.round(total)))}>
+                      <i className="bi bi-tag me-1"></i>Set agreed total
+                    </button>
+                    {parseFloat(bill.discount_amount) > 0 && (
+                      <button className="btn btn-sm btn-link text-danger p-0 ms-3" disabled={busy} onClick={() => saveAgreed('')}>Remove discount</button>
+                    )}
+                  </div>
+                ) : (
+                  <div className="d-flex justify-content-end align-items-center gap-2 mb-2 p-2 rounded" style={{ background: '#f0fdf4' }}>
+                    <span className="small">Final amount incl. GST</span>
+                    <div className="input-group input-group-sm" style={{ width: 150 }}>
+                      <span className="input-group-text">₹</span>
+                      <input type="number" min="0" autoFocus className="form-control" value={agreed} onChange={e => setAgreed(e.target.value)} onKeyDown={e => e.key === 'Enter' && saveAgreed(agreed)} />
+                    </div>
+                    <button className="btn btn-sm btn-success" disabled={busy} onClick={() => saveAgreed(agreed)}>Apply</button>
+                    <button className="btn btn-sm btn-link" onClick={() => setAgreed(null)}>Cancel</button>
+                  </div>
+                ))}
+                <div className="small text-muted mb-2">Use <i className="bi bi-pencil"></i> to change a rate, or set an agreed total if the deal is a round figure. Lower than the price list becomes a discount on the bill.</div>
 
                 {open && (showExtra ? (
                   <div className="d-flex flex-wrap gap-2 align-items-center mb-3 p-2 rounded" style={{ background: '#fffbeb' }}>
