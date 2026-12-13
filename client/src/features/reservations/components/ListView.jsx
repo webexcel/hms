@@ -2,7 +2,9 @@ import dayjs from 'dayjs';
 import { formatDate, capitalize } from '../../../utils/formatters';
 import { getInitials, getStatusBadgeClass } from '../hooks/useReservations';
 import { getOtaPayer, getOtaName } from '../../../utils/otaPayer';
+import { useState } from 'react';
 import { useAuth } from '../../../context/AuthContext';
+import MoveAdvanceModal from './MoveAdvanceModal';
 
 const METHOD_LABELS = { cash: 'Cash', upi: 'UPI', card: 'Card', bank_transfer: 'Bank' };
 
@@ -28,6 +30,7 @@ function getGuestPaid(res) {
 export default function ListView({ reservations, loading, actionLoading, onAction, onRoomTransfer, onEditGuest, onNewGuest, currentPage, totalPages, onPageChange }) {
   const { user } = useAuth();
   const canUndoCheckout = ['admin', 'manager'].includes(user?.role);
+  const [moveAdvanceRes, setMoveAdvanceRes] = useState(null);
   if (loading) {
     return (
       <div className="text-center p-5">
@@ -169,6 +172,17 @@ export default function ListView({ reservations, loading, actionLoading, onActio
                     <i className="bi bi-box-arrow-in-right"></i>
                   </button>
                 )}
+                {(res.status === 'confirmed' || res.status === 'pending') && parseFloat(res.advance_paid) > 0 && (
+                  <button
+                    className="btn-icon"
+                    title="Move advance to another room (guest stayed in a different room)"
+                    onClick={() => setMoveAdvanceRes(res)}
+                    disabled={isLoading}
+                    style={{ color: '#0284c7' }}
+                  >
+                    <i className="bi bi-arrow-right-circle"></i>
+                  </button>
+                )}
                 {res.status === 'pending' && (
                   <button
                     className="btn-icon"
@@ -228,6 +242,14 @@ export default function ListView({ reservations, loading, actionLoading, onActio
           );
         })}
       </div>
+
+      {moveAdvanceRes && (
+        <MoveAdvanceModal
+          reservation={moveAdvanceRes}
+          onClose={() => setMoveAdvanceRes(null)}
+          onDone={() => onPageChange(currentPage || 1)}
+        />
+      )}
 
       {/* Pagination */}
       {totalPages > 1 && (

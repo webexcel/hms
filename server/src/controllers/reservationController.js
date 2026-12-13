@@ -1228,6 +1228,92 @@ const cancel = async (req, res, next) => {
 
 // PUT /:id/undo-check-out — reverse a check-out done by mistake (admin/manager).
 // Allowed within 48 hours and only if no one else has been checked in to the room since.
+// PUT /:id/move-advance — guest took another room: move this booking's advance payment(s) to the
+// guest's other booking (same payment rows, so cash totals don't change) and cancel this one.
+const moveAdvance = async (req, res, next) => {
+  try {
+    const { Reservation, Room, Billing, Payment } = req.db;
+    const targetId = parseInt(req.body.target_reservation_id);
+    if (!targetId) return res.status(400).json({ message: 'Choose the booking to move the advance to' });
+    if (targetId === parseInt(req.params.id)) return res.status(400).json({ message: 'Choose a different booking' });
+
+    const source = await Reservation.findByPk(req.params.id, { include: [{ model: Room, as: 'room' }] });
+    if (!source) return res.status(404).json({ message: 'Reservation not found' });
+    if (source.status === 'cancelled') return res.status(400).json({ message: 'This booking is already cancelled' });
+    if (!['pending', 'confirmed'].includes(source.status)) {
+      return res.status(400).json({ message: 'Advance can only be moved from a booking that is not checked in yet' });
+    }
+    const target = await Reservation.findByPk(targetId, { include: [{ model: Room, as: 'room' }] });
+    if (!target) return res.status(404).json({ message: 'Target booking not found' });
+    if (!['pending', 'confirmed', 'checked_in'].includes(target.status)) {
+      return res.status(400).json({ message: 'Target booking must be confirmed or checked in' });
+    }
+
+    const sourceBilling = await Billing.findOne({ where: { reservation_id: source.id } });
+    const payments = sourceBilling ? await Payment.findAll({
+      where: { billing_id: sourceBilling.id, payment_type: 'payment', payment_method: { [Op.ne]: 'ota_collected' } },
+    }) : [];
+    const refunds = sourceBilling ? await Payment.count({ where: { billing_id: sourceBilling.id, payment_type: 'refund' } }) : 0;
+    if (refunds > 0) return res.status(400).json({ message: 'This booking already has a refund — move the advance by hand' });
+    const moved = Math.round(payments.reduce((s, p) => s + (parseFloat(p.amount) || 0), 0) * 100) / 100;
+    if (moved <= 0) return res.status(400).json({ message: 'No advance payment recorded on this booking' });
+
+    let targetBilling = await Billing.findOne({ where: { reservation_id: target.id } });
+    if (!targetBilling) {
+      targetBilling = await createEmptyBilling(Billing, {
+        reservation_id: target.id, guest_id: target.guest_id,
+        invoice_number: 'INV-' + Date.now() + '-' + target.id, paid_amount: 0,
+      });
+    }
+
+    const fromLabel = `moved from ${source.reservation_number} Room ${source.room?.room_number || '-'}`;
+    for (const p of payments) {
+      await p.update({ billing_id: targetBilling.id, notes: `${p.notes || 'Advance / Deposit'} (${fromLabel})`.slice(0, 500) });
+    }
+
+    const setPaid = async (billing, paid) => {
+      paid = Math.max(0, Math.round(paid * 100) / 100);
+      const total = parseFloat(billing.grand_total) || 0;
+      await billing.update(total > 0
+        ? { paid_amount: paid, balance_due: Math.round((total - paid) * 100) / 100, payment_status: derivePaymentStatus(paid, total) }
+        : { paid_amount: paid, payment_status: paid > 0 ? 'partial' : 'unpaid' });
+    };
+    await setPaid(targetBilling, (parseFloat(targetBilling.paid_amount) || 0) + moved);
+    if (sourceBilling) await setPaid(sourceBilling, (parseFloat(sourceBilling.paid_amount) || 0) - moved);
+
+    await target.update({ advance_paid: Math.round(((parseFloat(target.advance_paid) || 0) + moved) * 100) / 100 });
+    const reason = String(req.body.reason || '').trim();
+    const prevStatus = source.status;
+    await source.update({
+      advance_paid: 0,
+      status: 'cancelled',
+      special_requests: [source.special_requests, `Cancelled — advance ₹${moved} moved to ${target.reservation_number} Room ${target.room?.room_number || '-'}${reason ? ': ' + reason : ''}`].filter(Boolean).join(' | '),
+    });
+    // Free the old room unless someone else is in it / holds it
+    if (source.room && source.room.status === 'reserved') {
+      const other = await Reservation.count({ where: { room_id: source.room_id, id: { [Op.ne]: source.id }, status: 'checked_in' } });
+      if (!other) await source.room.update({ status: 'available' });
+    }
+
+    if (req.db.AuditLog) {
+      await logAudit(req.db.AuditLog, {
+        action: 'move_advance', entity_type: 'Reservation', entity_id: source.id,
+        user_id: req.user?.id, ip_address: req.ip,
+        old_values: { status: prevStatus, advance_paid: moved },
+        new_values: { status: 'cancelled', moved_to: target.reservation_number, amount: moved, reason },
+      }).catch(() => {});
+    }
+    inventorySync.handleInventoryChange(req.db, source.id).catch(() => {});
+
+    res.json({
+      message: `₹${moved} moved to Room ${target.room?.room_number || '-'} (${target.reservation_number}); Room ${source.room?.room_number || '-'} booking cancelled`,
+      amount: moved,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
 const UNDO_CHECKOUT_HOURS = 48;
 const undoCheckOut = async (req, res, next) => {
   try {
@@ -2352,6 +2438,7 @@ const checkOutSummaryPdf = async (req, res, next) => {
 };
 
 module.exports = {
+  moveAdvance,
   setOtaPayment,
   undoCheckOut,
   list,
