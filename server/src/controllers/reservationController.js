@@ -54,6 +54,18 @@ const OTA_PAYMENT_MODES = ['prepaid', 'pay_at_hotel'];
 const inventorySync = { handleInventoryChange: () => Promise.resolve() };
 const waNotifier = require('../services/whatsapp/hotelNotifier');
 const { logAudit } = require('../utils/auditLogger');
+const { rebalanceGroup, describeMoves, owedByOta } = require('../utils/groupPayments');
+
+// After a group room checks in, spread the group's payment (usually on the primary's bill)
+// to the rooms that owe. Never blocks the check-in.
+const spreadGroupPayment = async (req, groupId) => {
+  if (!groupId) return;
+  try {
+    await rebalanceGroup(req.db, groupId, { userId: req.user?.id, ip: req.ip });
+  } catch (err) {
+    console.error('Group payment spread failed', groupId, err.message);
+  }
+};
 
 // Resolve tiered hourly rate from room's hourly_rates JSON
 // hourly_rates format: { "1": 500, "2": 800, "3": 1000, "default": 400 }
@@ -938,6 +950,8 @@ const checkIn = async (req, res, next) => {
       }
     }
 
+    await spreadGroupPayment(req, reservation.group_id);
+
     // Sync inventory after check-in
     inventorySync.handleInventoryChange(req.db, reservation.id).catch(() => {});
 
@@ -1709,6 +1723,8 @@ const groupCheckIn = async (req, res, next) => {
       }
     });
 
+    await spreadGroupPayment(req, groupId);
+
     // Sync inventory
     reservations.forEach(r => inventorySync.handleInventoryChange(req.db, r.id).catch(() => {}));
 
@@ -1742,6 +1758,32 @@ const groupCheckOut = async (req, res, next) => {
 
     if (reservations.length === 0) {
       return res.status(400).json({ message: 'No checked-in reservations in this group' });
+    }
+
+    // Final bills, then move the group's payment to where it's owed, then every room must be settled
+    for (const reservation of reservations) {
+      const billing = await Billing.findOne({ where: { reservation_id: reservation.id } });
+      if (billing) await recalculateBillingTotals(billing, BillingItem);
+    }
+    const spread = await rebalanceGroup(req.db, groupId, { userId: req.user?.id, ip: req.ip });
+    const adjusted = spread.moves.length ? describeMoves(spread.moves) : null;
+    const missing = reservations.filter(r => !spread.rooms.some(x => x.reservation_id === r.id));
+    if (missing.length) {
+      return res.status(400).json({ message: `No bill for Room ${missing.map(r => r.room?.room_number).join(', ')} — create billing first` });
+    }
+    const owing = spread.rooms.filter(x => x.balance >= 1 && !owedByOta(x.source, x.ota_payment));
+    const extra = spread.rooms.filter(x => x.balance <= -1);
+    const fmt = (n) => '₹' + Math.round(Math.abs(n) * 100) / 100;
+    if (owing.length || extra.length) {
+      const due = owing.reduce((s, x) => s + x.balance, 0);
+      const refund = extra.reduce((s, x) => s - x.balance, 0);
+      const parts = [];
+      if (owing.length) parts.push(`collect ${fmt(due)} (${owing.map(x => `Room ${x.room} ${fmt(x.balance)}`).join(', ')})`);
+      if (extra.length) parts.push(`refund ${fmt(refund)} (${extra.map(x => `Room ${x.room} ${fmt(x.balance)}`).join(', ')})`);
+      return res.status(400).json({
+        message: `${adjusted ? `Group payment adjusted: ${adjusted}. ` : ''}Before group check-out, ${parts.join(' and ')} in Billing.`,
+        adjusted: !!adjusted, rooms: spread.rooms,
+      });
     }
 
     await sequelize.transaction(async (t) => {
@@ -1803,7 +1845,7 @@ const groupCheckOut = async (req, res, next) => {
       }).catch(() => {});
     }
 
-    res.json({ group_id: groupId, checked_out: reservations.length, reservations: updated });
+    res.json({ group_id: groupId, checked_out: reservations.length, reservations: updated, payment_adjusted: adjusted });
   } catch (error) {
     next(error);
   }

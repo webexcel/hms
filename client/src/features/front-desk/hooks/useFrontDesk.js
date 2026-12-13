@@ -690,21 +690,19 @@ export default function useFrontDesk() {
   };
 
   // Group check-out handler
+  // The server spreads the group's payment across the rooms first, then checks every room is settled
   const handleGroupCheckOut = async (groupId) => {
-    const groupOwedByChannel = !!getOtaPayer(checkOutData?.source, checkOutData?.ota_payment) && parseFloat(coBilling?.balance_due) > 0;
-    if (!coBilling || (coBilling.payment_status !== 'paid' && !groupOwedByChannel)) {
-      toast.error('Please complete billing for all group rooms before checkout. Go to Billing section to settle the bill.');
-      return;
-    }
     try {
-      await put(`/reservations/group/${groupId}/check-out`, {
+      const res = await put(`/reservations/group/${groupId}/check-out`, {
         send_invoice: sendInvoice,
-      });
+      }, { silent: true });
+      if (res.data?.payment_adjusted) toast.success(`Group payment adjusted: ${res.data.payment_adjusted}`);
       toast.success('All group rooms checked out!');
       setShowCheckOutModal(false);
       fetchData();
     } catch (err) {
-      toast.error(err?.response?.data?.message || 'Group check-out failed');
+      toast.error(err?.response?.data?.message || 'Group check-out failed', { duration: 8000 });
+      if (err?.response?.data?.adjusted) { setShowCheckOutModal(false); fetchData(); }
     }
   };
 
@@ -748,8 +746,13 @@ export default function useFrontDesk() {
   const coNights = checkOutData?.nights || checkOutData?.total_nights || (checkOutData?.check_in_date && checkOutData?.check_out_date ? Math.max(1, Math.ceil((new Date(checkOutData.check_out_date) - new Date(checkOutData.check_in_date)) / 86400000)) : 0);
   const coRate = parseFloat(checkOutData?.rate_per_night) || 0;
   const roomCharges = coNights * coRate;
-  const restaurantCharges = checkOutData?.restaurant_charges || (coBilling ? parseFloat(coBilling.restaurant_total) || 0 : 0);
-  const restaurantItems = checkOutData?.restaurant_items || coBilling?.restaurant_items || [];
+  // Restaurant bills posted to the room live on the bill as 'restaurant' items
+  const billRestaurantItems = (coBilling?.items || []).filter(i => i.item_type === 'restaurant');
+  const restaurantCharges = checkOutData?.restaurant_charges
+    || (coBilling ? parseFloat(coBilling.restaurant_total) || 0 : 0)
+    || billRestaurantItems.reduce((s, i) => s + (parseFloat(i.amount) || 0), 0);
+  const restaurantItems = [checkOutData?.restaurant_items, coBilling?.restaurant_items].find(a => Array.isArray(a) && a.length)
+    || billRestaurantItems.map(i => ({ description: i.description, amount: parseFloat(i.amount) || 0, date: i.date }));
 
   // Use billing data if available (billing subtotal already includes room + restaurant)
   const coSubtotal = coBilling ? parseFloat(coBilling.subtotal) || roomCharges + restaurantCharges : roomCharges + restaurantCharges;

@@ -1054,7 +1054,7 @@ const recordGroupPayment = async (req, res, next) => {
         billing_id: billing.id,
         amount: payForThis,
         payment_method: req.body.payment_method || 'cash',
-        reference_number: req.body.reference_number || null,
+        transaction_ref: req.body.transaction_ref || req.body.reference_number || null,
         payment_date: req.body.payment_date || new Date(),
         notes: `Group payment (${groupId})`,
       });
@@ -1092,6 +1092,24 @@ const recordGroupPayment = async (req, res, next) => {
       total_balance_remaining: Math.max(0, totalBalance - totalAmount),
       billings: results,
     });
+  } catch (error) {
+    next(error);
+  }
+};
+
+// GET|POST /group/:groupId/rebalance - GET shows each room's bill / paid / balance;
+// POST moves extra payment from overpaid rooms to rooms that still owe (see utils/groupPayments).
+const rebalanceGroupPayments = async (req, res, next) => {
+  try {
+    const { rebalanceGroup, describeMoves } = require('../utils/groupPayments');
+    const { groupId } = req.params;
+    const preview = req.method === 'GET';
+    const result = await rebalanceGroup(req.db, groupId, { preview, userId: req.user?.id, ip: req.ip });
+    if (preview) return res.json({ group_id: groupId, ...result });
+    if (!result.moves.length) {
+      return res.status(400).json({ message: 'Nothing to adjust — no room has extra payment that another room needs' });
+    }
+    res.json({ message: 'Payment adjusted: ' + describeMoves(result.moves), ...result });
   } catch (error) {
     next(error);
   }
@@ -1314,6 +1332,7 @@ module.exports = {
   removeItem,
   recordPayment,
   recordGroupPayment,
+  rebalanceGroupPayments,
   getStats,
   generatePdf,
   getGstInvoice,

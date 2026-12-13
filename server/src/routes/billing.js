@@ -19,6 +19,8 @@ router.get('/group/:groupId/invoice', billingController.getGroupInvoice);
 
 // POST /group/:groupId/payments - record payment for entire group
 router.post('/group/:groupId/payments', billingController.recordGroupPayment);
+router.get('/group/:groupId/rebalance', billingController.rebalanceGroupPayments);
+router.post('/group/:groupId/rebalance', billingController.rebalanceGroupPayments);
 
 // GET / - list billings with filters and pagination
 router.get('/', billingController.list);

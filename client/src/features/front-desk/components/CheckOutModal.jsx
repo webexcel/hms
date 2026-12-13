@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { Modal } from 'react-bootstrap';
 import { formatDate, formatCurrency, capitalize } from '../../../utils/formatters';
 import { gstInclusiveRate } from '../hooks/useFrontDesk';
@@ -49,6 +49,40 @@ export default function CheckOutModal({
 
   const isHourly = checkOutData?.booking_type === 'hourly';
 
+  // Group stay: one guest often pays for every room at once and the money lands on one bill.
+  // Show the whole group's position and let staff spread the extra to the rooms that still owe.
+  const groupId = checkOutData?.group_id;
+  const [groupPay, setGroupPay] = useState(null);
+  const [adjusting, setAdjusting] = useState(false);
+  useEffect(() => {
+    if (!showCheckOutModal || !groupId) { setGroupPay(null); return; }
+    let alive = true;
+    apiGet(`/billing/group/${groupId}/rebalance`, { silent: true })
+      .then(r => { if (alive) setGroupPay(r.data); })
+      .catch(() => { if (alive) setGroupPay(null); });
+    return () => { alive = false; };
+  }, [showCheckOutModal, groupId, coBilling?.paid_amount, coBilling?.grand_total]);
+  const groupRooms = groupPay?.rooms || [];
+  const groupTotal = groupRooms.reduce((s, r) => s + r.total, 0);
+  const groupPaid = groupRooms.reduce((s, r) => s + r.paid, 0);
+  const groupBalance = Math.round((groupTotal - groupPaid) * 100) / 100;
+  // Net across the group (an OTA's pay-later balance doesn't count): check-out spreads the payment itself
+  const groupNet = Math.round(groupRooms.reduce((s, r) => s + (r.balance > 0 && getOtaPayer(r.source, r.ota_payment) ? 0 : r.balance), 0) * 100) / 100;
+  const groupUnsettled = groupRooms.length > 0 ? Math.abs(groupNet) >= 1 : checkoutBlocked;
+  const adjustGroupPayment = async () => {
+    try {
+      setAdjusting(true);
+      const r = await post(`/billing/group/${groupId}/rebalance`, {});
+      toast.success(r.data?.message || 'Payment adjusted');
+      setShowCheckOutModal(false);
+      if (fetchData) fetchData(true);
+    } catch (err) {
+      toast.error(err?.response?.data?.message || 'Failed to adjust payment');
+    } finally {
+      setAdjusting(false);
+    }
+  };
+
   return (
     <Modal show={showCheckOutModal} onHide={() => setShowCheckOutModal(false)} centered size="lg">
       <div className="modal-content" style={{ borderRadius: 16, border: 'none' }}>
@@ -65,12 +99,59 @@ export default function CheckOutModal({
                   <span style={{ fontSize: 13, fontWeight: 700, color: '#92400e' }}>
                     <i className="bi bi-people-fill me-2"></i>Group Booking: {checkOutData.group_id}
                   </span>
-                  <button className="btn btn-sm" style={{ background: checkoutBlocked ? '#9ca3af' : '#f59e0b', color: '#fff', fontWeight: 700, borderRadius: 6, fontSize: 12, cursor: checkoutBlocked ? 'not-allowed' : 'pointer' }}
+                  <button className="btn btn-sm" style={{ background: groupUnsettled ? '#9ca3af' : '#f59e0b', color: '#fff', fontWeight: 700, borderRadius: 6, fontSize: 12, cursor: groupUnsettled ? 'not-allowed' : 'pointer' }}
                     onClick={() => handleGroupCheckOut(checkOutData.group_id)}
-                    disabled={checkoutBlocked}>
+                    disabled={groupUnsettled}
+                    title={groupUnsettled ? (groupNet > 0 ? `Group still owes ${formatCurrency(groupNet)}` : `Refund ${formatCurrency(-groupNet)} first`) : 'Payment is spread across the rooms automatically'}>
                     <i className="bi bi-check-all me-1"></i>Check Out Entire Group
                   </button>
                 </div>
+                {groupRooms.length > 1 && (
+                  <div style={{ border: '1px solid #fde68a', borderRadius: 10, background: '#fffbeb', padding: '10px 16px', marginTop: 8 }}>
+                    <table className="table table-sm mb-2" style={{ fontSize: 13, '--bs-table-bg': 'transparent' }}>
+                      <thead>
+                        <tr>
+                          <th style={{ color: '#92400e' }}>Room</th>
+                          <th className="text-end" style={{ color: '#92400e' }}>Bill</th>
+                          <th className="text-end" style={{ color: '#92400e' }}>Paid</th>
+                          <th className="text-end" style={{ color: '#92400e' }}>Balance</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {groupRooms.map(r => (
+                          <tr key={r.reservation_id} style={{ fontWeight: r.reservation_id === checkOutData.id ? 700 : 400 }}>
+                            <td>{r.room}{r.reservation_id === checkOutData.id ? ' (this room)' : ''}</td>
+                            <td className="text-end">{formatCurrency(r.total)}</td>
+                            <td className="text-end">{formatCurrency(r.paid)}</td>
+                            <td className="text-end" style={{ color: r.balance >= 1 ? '#dc2626' : r.balance <= -1 ? '#16a34a' : undefined }}>
+                              {r.balance <= -1 ? `Extra ${formatCurrency(-r.balance)}` : formatCurrency(Math.max(0, r.balance))}
+                            </td>
+                          </tr>
+                        ))}
+                        <tr style={{ fontWeight: 700 }}>
+                          <td>Whole group</td>
+                          <td className="text-end">{formatCurrency(groupTotal)}</td>
+                          <td className="text-end">{formatCurrency(groupPaid)}</td>
+                          <td className="text-end" style={{ color: groupBalance >= 1 ? '#dc2626' : groupBalance <= -1 ? '#16a34a' : undefined }}>
+                            {groupBalance >= 1 ? `Due ${formatCurrency(groupBalance)}` : groupBalance <= -1 ? `Refund ${formatCurrency(-groupBalance)}` : 'Settled'}
+                          </td>
+                        </tr>
+                      </tbody>
+                    </table>
+                    {groupPay?.can_adjust && (
+                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
+                        <span style={{ fontSize: 12, color: '#92400e' }}>
+                          The group's payment is on one room's bill. Move the extra to the rooms that still owe.
+                        </span>
+                        <button type="button" className="btn btn-sm" disabled={adjusting}
+                          style={{ background: '#d97706', color: '#fff', fontWeight: 700, borderRadius: 6, fontSize: 12, whiteSpace: 'nowrap' }}
+                          onClick={adjustGroupPayment}>
+                          {adjusting ? <span className="spinner-border spinner-border-sm"></span> : <><i className="bi bi-arrow-left-right me-1"></i>Adjust payment across rooms</>}
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
             )}
             {/* Meal Plan Badge */}
