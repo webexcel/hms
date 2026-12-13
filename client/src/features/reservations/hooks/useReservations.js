@@ -20,6 +20,8 @@ export const STATUS_OPTIONS = [
   { label: 'Pending', value: 'pending' },
   { label: 'Checked In', value: 'checked_in' },
   { label: 'Cancelled', value: 'cancelled' },
+  { label: 'No Show', value: 'no_show' },
+  { label: 'Checked Out', value: 'checked_out' },
 ];
 
 export const SOURCE_OPTIONS = [

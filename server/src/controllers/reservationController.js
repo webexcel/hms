@@ -5,6 +5,13 @@ const { recalculateBillingTotals, createEmptyBilling, createReservationBillingIt
 
 const PAYMENT_METHODS = ['cash', 'card', 'upi', 'bank_transfer'];
 
+// "first last" search against the guest's full name
+const sequelizeWhereFullName = (Guest, search) => {
+  if (!search.includes(' ')) return null;
+  const { fn, col, where: sqWhere } = require('sequelize');
+  return sqWhere(fn('CONCAT', col('first_name'), ' ', col('last_name')), { [Op.like]: `%${search}%` });
+};
+
 // Record an advance as a real Payment row (creating the reservation's bill if needed),
 // so it shows in Billing → Payment History, the Cash Ledger and Shift Handover (Format A).
 const recordAdvancePayment = async (db, reservation, amount, method, transactionRef) => {
@@ -98,6 +105,24 @@ const list = async (req, res, next) => {
 
     if (room_id) {
       where.room_id = room_id;
+    }
+
+    // Search: guest name / phone, room number or reservation number
+    const search = String(req.query.search || '').trim();
+    if (search) {
+      const like = { [Op.like]: `%${search}%` };
+      const [guestRows, roomRows] = await Promise.all([
+        Guest.findAll({ attributes: ['id'], raw: true, where: { [Op.or]: [
+          { first_name: like }, { last_name: like }, { phone: like },
+          sequelizeWhereFullName(Guest, search),
+        ].filter(Boolean) } }),
+        Room.findAll({ attributes: ['id'], raw: true, where: { room_number: like } }),
+      ]);
+      where[Op.or] = [
+        { reservation_number: like },
+        ...(guestRows.length ? [{ guest_id: { [Op.in]: guestRows.map(g => g.id) } }] : []),
+        ...(roomRows.length ? [{ room_id: { [Op.in]: roomRows.map(r => r.id) } }] : []),
+      ];
     }
 
     if (check_in_date && check_out_date) {
@@ -1240,7 +1265,7 @@ const moveAdvance = async (req, res, next) => {
     const source = await Reservation.findByPk(req.params.id, { include: [{ model: Room, as: 'room' }] });
     if (!source) return res.status(404).json({ message: 'Reservation not found' });
     if (source.status === 'cancelled') return res.status(400).json({ message: 'This booking is already cancelled' });
-    if (!['pending', 'confirmed'].includes(source.status)) {
+    if (!['pending', 'confirmed', 'no_show'].includes(source.status)) {
       return res.status(400).json({ message: 'Advance can only be moved from a booking that is not checked in yet' });
     }
     const target = await Reservation.findByPk(targetId, { include: [{ model: Room, as: 'room' }] });

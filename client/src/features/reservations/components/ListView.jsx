@@ -172,7 +172,7 @@ export default function ListView({ reservations, loading, actionLoading, onActio
                     <i className="bi bi-box-arrow-in-right"></i>
                   </button>
                 )}
-                {(res.status === 'confirmed' || res.status === 'pending') && parseFloat(res.advance_paid) > 0 && (
+                {['confirmed', 'pending', 'no_show'].includes(res.status) && parseFloat(res.advance_paid) > 0 && (
                   <button
                     className="btn-icon"
                     title="Move advance to another room (guest stayed in a different room)"
