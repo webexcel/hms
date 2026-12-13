@@ -198,6 +198,24 @@ export function useRestaurant() {
     }
   };
 
+  // Admin only: cancel a bill/receipt, including paid or posted-to-room ones
+  const handleCancelOrder = async (order) => {
+    const label = `${order.order_number || 'order'} (₹${Math.round(parseFloat(order.total) || 0).toLocaleString('en-IN')})`;
+    const extra = order.payment_status === 'paid'
+      ? `\nThe ${String(order.payment_method || 'cash').toUpperCase()} payment will be removed from Cash Ledger / Shift Handover — return the money to the customer if needed.`
+      : order.posted_to_room ? '\nThe charge will be removed from the room bill.' : '';
+    const reason = window.prompt(`Cancel ${label}?${extra}\n\nReason for cancelling:`);
+    if (reason === null) return;
+    if (!reason.trim()) { toast.error('Please enter a reason'); return; }
+    try {
+      const res = await api.put(`/restaurant/orders/${order.id}/cancel`, { reason: reason.trim() });
+      toast.success(res.data?.message || 'Bill cancelled');
+      fetchData();
+    } catch (error) {
+      toast.error(error?.response?.data?.message || 'Failed to cancel bill');
+    }
+  };
+
   const handlePostToRoom = async (orderId) => {
     try {
       await api.put(`/restaurant/orders/${orderId}/post-to-room`);
@@ -279,6 +297,7 @@ export function useRestaurant() {
     setWalkInPaymentMethod,
     handlePostToRoom,
     handlePayWalkIn,
+    handleCancelOrder,
     handleUpdateOrderStatus,
     fetchData,
 

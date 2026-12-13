@@ -1,5 +1,6 @@
 const { Op } = require('sequelize');
 const { recalculateBillingTotals } = require('../utils/billingUtils');
+const { logAudit } = require('../utils/auditLogger');
 
 const listOrders = async (req, res, next) => {
   try {
@@ -172,6 +173,10 @@ const updateOrder = async (req, res, next) => {
     const order = await RestaurantOrder.findByPk(id);
     if (!order) {
       return res.status(404).json({ success: false, message: 'Order not found' });
+    }
+    // Paid / posted bills must go through PUT /orders/:id/cancel (reason, shift lock, room bill)
+    if (status === 'cancelled' && order.status !== 'cancelled' && (order.payment_status === 'paid' || order.posted_to_room)) {
+      return res.status(400).json({ success: false, message: 'This bill is paid or posted to a room — use Cancel Bill (admin only).' });
     }
 
     await order.update({ status });
@@ -414,7 +419,73 @@ const updatePaymentMethod = async (req, res, next) => {
   }
 };
 
+// PUT /orders/:id/cancel — cancel a bill/receipt (also paid or posted-to-room ones)
+const cancelOrder = async (req, res, next) => {
+  try {
+    const { RestaurantOrder, ShiftHandover, Billing, BillingItem, Reservation } = req.db;
+    const reason = String(req.body.reason || '').trim();
+    if (!reason) return res.status(400).json({ success: false, message: 'Please give a reason for cancelling' });
+
+    const order = await RestaurantOrder.findByPk(req.params.id);
+    if (!order) return res.status(404).json({ success: false, message: 'Order not found' });
+    if (order.status === 'cancelled') return res.status(400).json({ success: false, message: 'Order is already cancelled' });
+
+    // Paid walk-in: blocked once a shift handover covering the payment has been saved
+    if (order.payment_status === 'paid' && !order.room_id) {
+      const paidAt = order.paid_at || order.created_at || order.createdAt;
+      const handover = await ShiftHandover.findOne({
+        where: { created_at: { [Op.gt]: paidAt }, report_number: { [Op.like]: 'FA-%' } },
+        order: [['created_at', 'ASC']],
+      });
+      if (handover) {
+        return res.status(403).json({
+          success: false,
+          message: `Cannot cancel — shift handover ${handover.report_number} already counted this payment.`,
+        });
+      }
+    }
+
+    // Posted to a room: take the charge off the guest's bill (not once they've checked out)
+    let removedFromRoom = false;
+    if (order.posted_to_room) {
+      const item = await BillingItem.findOne({
+        where: { item_type: 'restaurant', description: `Restaurant Order ${order.order_number}` },
+      });
+      if (item) {
+        const billing = await Billing.findByPk(item.billing_id);
+        const reservation = billing?.reservation_id ? await Reservation.findByPk(billing.reservation_id) : null;
+        if (reservation && reservation.status === 'checked_out') {
+          return res.status(400).json({ success: false, message: 'Guest has already checked out — this charge is on a closed bill.' });
+        }
+        await item.destroy();
+        if (billing) await recalculateBillingTotals(billing, BillingItem);
+        removedFromRoom = true;
+      }
+    }
+
+    const who = req.user?.full_name || req.user?.username || 'user';
+    const note = `Cancelled by ${who}: ${reason}`.slice(0, 500);
+    const prev = { status: order.status, payment_status: order.payment_status, payment_method: order.payment_method, total: order.total };
+    await order.update({ status: 'cancelled', notes: order.notes ? `${order.notes} | ${note}` : note });
+
+    logAudit(req.db.AuditLog, {
+      action: 'cancel_restaurant_order', entity_type: 'RestaurantOrder', entity_id: order.id,
+      user_id: req.user?.id, ip_address: req.ip,
+      old_values: prev, new_values: { status: 'cancelled', reason },
+    }).catch(() => {});
+
+    res.json({
+      success: true,
+      message: `${order.order_number} cancelled${removedFromRoom ? ' and removed from the room bill' : ''}`,
+      data: order,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
 module.exports = {
+  cancelOrder,
   listOrders,
   createOrder,
   updateOrder,

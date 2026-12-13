@@ -16,7 +16,7 @@ const formatTime = (dateStr) => {
   return new Date(dateStr).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', hour12: true });
 };
 
-const OrdersList = ({ filteredOrders, activeFilter, setActiveFilter, handleUpdateOrderStatus, handlePostToRoom, handlePayWalkIn }) => (
+const OrdersList = ({ filteredOrders, activeFilter, setActiveFilter, handleUpdateOrderStatus, handlePostToRoom, handlePayWalkIn, handleCancelOrder }) => (
   <div className="col-12">
     <div style={{ background: '#fff', borderRadius: 12, padding: 20, boxShadow: '0 1px 3px rgba(0,0,0,0.05)', border: '1px solid #e5e7eb' }}>
       <div className="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
@@ -86,6 +86,19 @@ const OrdersList = ({ filteredOrders, activeFilter, setActiveFilter, handleUpdat
                               <i className="bi bi-x"></i>
                             </button>
                           </>
+                        )}
+                        {/* Admin: cancel a served / paid / posted bill (pending ones use the × above) */}
+                        {handleCancelOrder && order.status !== 'cancelled' && order.status !== 'pending' && (
+                          order.locked ? (
+                            <span title={`Can't cancel — shift handover ${order.locked_by || ''} already counted this payment`} style={{ fontSize: 11, color: '#94a3b8', alignSelf: 'center' }}>
+                              <i className="bi bi-lock-fill"></i>
+                            </span>
+                          ) : (
+                            <button className="btn btn-sm btn-outline-danger" style={{ fontSize: 10, padding: '2px 8px' }}
+                              onClick={() => handleCancelOrder(order)} title="Cancel bill (admin)">
+                              <i className="bi bi-x-circle"></i>
+                            </button>
+                          )
                         )}
                         {/* No room = walk-in bill: pay with a mode (Post only works for room orders) */}
                         {!order.room_id && order.status !== 'cancelled' && order.payment_status !== 'paid' && handlePayWalkIn && (

@@ -952,6 +952,7 @@ const getCashLedger = async (req, res, next) => {
       where: {
         room_id: null,
         payment_status: 'paid',
+        status: { [Op.ne]: 'cancelled' },
         paid_at: { [Op.between]: [fromDate, toDate] },
       },
       raw: true,

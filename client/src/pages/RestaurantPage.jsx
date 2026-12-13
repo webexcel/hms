@@ -1,4 +1,5 @@
 import React from 'react';
+import { useAuth } from '../context/AuthContext';
 import {
   useRestaurant,
   RestaurantStats,
@@ -43,8 +44,11 @@ const RestaurantPage = () => {
     handleToggleAvailability,
     handleUpdateOrderStatus,
     handlePayWalkIn,
+    handleCancelOrder,
     fetchData,
   } = useRestaurant();
+  const { user } = useAuth();
+  const cancelHandler = user?.role === 'admin' ? handleCancelOrder : null;
 
   if (loading) {
     return (
@@ -93,6 +97,7 @@ const RestaurantPage = () => {
               handleUpdateOrderStatus={handleUpdateOrderStatus}
               handlePostToRoom={handlePostToRoom}
               handlePayWalkIn={handlePayWalkIn}
+              handleCancelOrder={cancelHandler}
             />
           </div>
         </>
@@ -100,7 +105,7 @@ const RestaurantPage = () => {
 
       {activeTab === 'bills' && (
         <div className="row g-4">
-          <WalkInBills filteredOrders={filteredOrders} menuByCategory={menuByCategory} fetchOrders={fetchData} />
+          <WalkInBills filteredOrders={filteredOrders} menuByCategory={menuByCategory} fetchOrders={fetchData} handleCancelOrder={cancelHandler} />
         </div>
       )}
 

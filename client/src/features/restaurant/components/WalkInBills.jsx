@@ -6,7 +6,7 @@ import toast from 'react-hot-toast';
 const HOTEL_NAME = 'Hotel Udhayam International';
 const HOTEL_ADDRESS = 'Travellers Bungalow Road, Thiruchendur, TN 628215';
 
-export default function WalkInBills({ filteredOrders, fetchOrders, menuByCategory }) {
+export default function WalkInBills({ filteredOrders, fetchOrders, menuByCategory, handleCancelOrder }) {
   const api = useApi();
   const [statusFilter, setStatusFilter] = useState('unpaid'); // unpaid, paid, all
   const [printOrder, setPrintOrder] = useState(null);
@@ -364,6 +364,15 @@ export default function WalkInBills({ filteredOrders, fetchOrders, menuByCategor
                         <button className="btn btn-sm btn-outline-dark" onClick={() => handlePrintBill(o)}>
                           <i className="bi bi-printer"></i>
                         </button>
+                        {handleCancelOrder && (o.locked ? (
+                          <span title={`Can't cancel — shift handover ${o.locked_by || ''} already counted this payment`} style={{ fontSize: 12, color: '#94a3b8', alignSelf: 'center', padding: '0 4px' }}>
+                            <i className="bi bi-lock-fill"></i>
+                          </span>
+                        ) : (
+                          <button className="btn btn-sm btn-outline-danger" onClick={() => handleCancelOrder(o)} title="Cancel bill (admin)">
+                            <i className="bi bi-x-circle"></i>
+                          </button>
+                        ))}
                       </div>
                     </td>
                   </tr>
