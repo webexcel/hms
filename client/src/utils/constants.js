@@ -18,6 +18,7 @@ export const NAV_SECTIONS = [
     items: [
       { label: 'Front Desk', path: '/front-desk', icon: 'bi-door-open', roles: ['admin', 'manager', 'front_desk'] },
       { label: 'Reservations', path: '/reservations', icon: 'bi-calendar-check', roles: ['admin', 'manager', 'front_desk'] },
+      { label: 'Banquet Hall', path: '/banquet', icon: 'bi-building', roles: ['admin', 'manager', 'front_desk'] },
     ],
   },
   {

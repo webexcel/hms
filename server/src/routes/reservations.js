@@ -29,6 +29,7 @@ router.post('/', authorize('admin', 'manager', 'front_desk'), validateBody(creat
 router.put('/:id', authorize('admin', 'manager', 'front_desk'), reservationController.update);
 router.patch('/:id/ota-payment', authorize('admin', 'manager', 'front_desk'), reservationController.setOtaPayment);
 router.put('/:id/check-in', authorize('admin', 'manager', 'front_desk'), reservationController.checkIn);
+router.put('/:id/occupancy', authorize('admin', 'manager', 'front_desk'), reservationController.changeOccupancy);
 router.put('/:id/move-advance', authorize('admin', 'manager', 'front_desk'), reservationController.moveAdvance);
 router.put('/:id/undo-check-out', authorize('admin', 'manager'), reservationController.undoCheckOut);
 router.put('/:id/check-out', authorize('admin', 'manager', 'front_desk'), validateBody(checkOutSchema), reservationController.checkOut);

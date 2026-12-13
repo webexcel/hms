@@ -928,6 +928,7 @@ const getCashLedger = async (req, res, next) => {
       const actualCheckout = p.billing?.reservation?.actual_check_out;
       const isRefund = p.payment_type === 'refund';
       const isAdvance = p.notes && p.notes.toLowerCase().includes('advance');
+      const isBanquet = String(p.billing?.invoice_number || '').startsWith('BQ-');
       // Determine payment label
       let label;
       if (isRefund) label = 'Refund';
@@ -938,9 +939,11 @@ const getCashLedger = async (req, res, next) => {
       entries.push({
         time: p.created_at || p.createdAt,
         type: isRefund ? 'OUT' : 'IN',
-        category: isRefund ? 'Refund' : 'Room Payment',
+        category: isRefund ? 'Refund' : (isBanquet ? 'Banquet' : 'Room Payment'),
         mode: p.payment_method || 'cash',
-        description: `${guest}${room ? ' · Room ' + room : ''} · ${label}${p.notes && !isAdvance ? ' · ' + p.notes : ''}`,
+        description: isBanquet
+          ? `${guest} · ${p.notes || 'Banquet'}`
+          : `${guest}${room ? ' · Room ' + room : ''} · ${label}${p.notes && !isAdvance ? ' · ' + p.notes : ''}`,
         reference: p.billing?.invoice_number || `PAY-${p.id}`,
         amount: parseFloat(p.amount) || 0,
         shift_handover_id: p.shift_handover_id,

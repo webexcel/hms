@@ -6,6 +6,7 @@ import dayjs from 'dayjs';
 const CATEGORY_COLORS = {
   'Room Payment': '#16a34a',
   'Restaurant': '#059669',
+  'Banquet': '#ca8a04',
   'Refund': '#dc2626',
   'Given to HR': '#d97706',
   'GPay Transfer': '#7c3aed',

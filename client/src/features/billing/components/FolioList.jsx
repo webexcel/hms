@@ -145,6 +145,7 @@ function FolioRow({
   const payPercent = getPaymentPercent(billing);
   const progressClass = getProgressBarClass(billing.payment_status || billing.status);
   const roomNum = billing.reservation?.room?.room_number || billing.room_number || '-';
+  const isBanquet = !billing.reservation && String(billing.invoice_number || '').startsWith('BQ-');
   const checkIn = billing.reservation?.check_in_date;
   const checkOut = billing.reservation?.check_out_date;
   const resStatus = billing.reservation?.status;
@@ -182,7 +183,9 @@ function FolioRow({
           {guestName}
         </div>
         <div style={{ fontSize: 12, color: '#94a3b8', display: 'flex', alignItems: 'center', gap: 6, marginTop: 2 }}>
-          <i className="bi bi-door-closed" style={{ fontSize: 11 }}></i> Room {roomNum}
+          {isBanquet
+            ? <><i className="bi bi-building" style={{ fontSize: 11 }}></i> Banquet Hall</>
+            : <><i className="bi bi-door-closed" style={{ fontSize: 11 }}></i> Room {roomNum}</>}
           {resStatus && (
             <span style={{
               fontSize: 10, fontWeight: 600, padding: '1px 6px', borderRadius: 4, marginLeft: 4,

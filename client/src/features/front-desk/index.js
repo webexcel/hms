@@ -7,4 +7,3 @@ export { default as WalkInBookingModal } from './components/WalkInBookingModal';
 export { default as CheckInModal } from './components/CheckInModal';
 export { default as CheckOutModal } from './components/CheckOutModal';
 export { default as CancelModal } from './components/CancelModal';
-export { default as BanquetModal } from './components/BanquetModal';

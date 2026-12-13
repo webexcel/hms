@@ -663,7 +663,7 @@ const getGstInvoice = async (req, res, next) => {
 
     const gstInvoice = {
       invoice_number: billing.invoice_number,
-      invoice_date: billing.created_at,
+      invoice_date: billing.created_at || billing.createdAt,
       guest: billing.guest
         ? {
             name: `${billing.guest.first_name || ''} ${billing.guest.last_name || ''}`.trim(),
@@ -777,7 +777,7 @@ const getInvoice = async (req, res, next) => {
 
     const invoice = {
       invoice_number: billing.invoice_number,
-      invoice_date: billing.created_at,
+      invoice_date: billing.created_at || billing.createdAt,
       hotel: {
         legal_name: HOTEL_INFO.LEGAL_NAME,
         trade_name: HOTEL_INFO.TRADE_NAME,
@@ -805,7 +805,7 @@ const getInvoice = async (req, res, next) => {
             city: billing.guest.city,
             state: billing.guest.state,
             gstin: billing.guest.gstin || null,
-            company: billing.guest.company || null,
+            company: billing.guest.company_name || billing.guest.company || null,
           }
         : null,
       reservation: billing.reservation
@@ -836,6 +836,28 @@ const getInvoice = async (req, res, next) => {
         date: p.payment_date || p.created_at,
       })),
     };
+
+    // Banquet hall bill: event details instead of stay details
+    if (!billing.reservation && req.db.BanquetBooking) {
+      const bq = await req.db.BanquetBooking.findOne({ where: { billing_id: billing.id } });
+      if (bq) {
+        const { loadConfig } = require('./banquetController');
+        const config = await loadConfig(req.db);
+        const sess = (config.sessions || []).find(s => s.key === bq.session);
+        invoice.banquet = {
+          booking_number: bq.booking_number,
+          hall_name: config.hall_name,
+          event_date: bq.event_date,
+          session: sess ? `${sess.label}${sess.time ? ` (${sess.time})` : ''}` : bq.session,
+          event_type: bq.event_type,
+          expected_guests: bq.expected_guests,
+        };
+        if (invoice.guest) {
+          invoice.guest.gstin = invoice.guest.gstin || bq.gstin || null;
+          invoice.guest.company = invoice.guest.company || bq.company_name || null;
+        }
+      }
+    }
 
     res.json(invoice);
   } catch (error) {
@@ -950,7 +972,7 @@ const getGroupInvoice = async (req, res, next) => {
 
     const invoice = {
       invoice_number: `GRP-${primary.billing ? primary.billing.invoice_number : groupId}`,
-      invoice_date: primary.billing ? primary.billing.created_at : primary.created_at,
+      invoice_date: primary.billing ? (primary.billing.created_at || primary.billing.createdAt) : (primary.created_at || primary.createdAt),
       group_id: groupId,
       hotel: {
         legal_name: HOTEL_INFO.LEGAL_NAME,
@@ -1111,6 +1133,26 @@ const rebalanceGroupPayments = async (req, res, next) => {
     }
     res.json({ message: 'Payment adjusted: ' + describeMoves(result.moves), ...result });
   } catch (error) {
+    next(error);
+  }
+};
+
+// POST /group/:groupId/settle { action: 'collect'|'refund', amount?, payment_method, transaction_ref? }
+const settleGroupPayments = async (req, res, next) => {
+  try {
+    const { settleGroup, describeMoves } = require('../utils/groupPayments');
+    const result = await settleGroup(req.db, req.params.groupId, {
+      action: req.body.action, amount: req.body.amount, method: req.body.payment_method,
+      ref: req.body.transaction_ref, userId: req.user?.id, ip: req.ip,
+    });
+    const word = result.action === 'refund' ? 'Refunded' : 'Collected';
+    res.json({
+      message: `${word} ₹${result.amount} for the group (${result.parts.map(p => `Room ${p.room} ₹${p.amount}`).join(', ')})`
+        + (result.moves.length ? `. Also adjusted: ${describeMoves(result.moves)}` : ''),
+      ...result,
+    });
+  } catch (error) {
+    if (error.status) return res.status(error.status).json({ message: error.message });
     next(error);
   }
 };
@@ -1333,6 +1375,7 @@ module.exports = {
   recordPayment,
   recordGroupPayment,
   rebalanceGroupPayments,
+  settleGroupPayments,
   getStats,
   generatePdf,
   getGstInvoice,

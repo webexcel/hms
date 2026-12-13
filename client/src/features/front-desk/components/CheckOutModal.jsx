@@ -5,6 +5,7 @@ import { gstInclusiveRate } from '../hooks/useFrontDesk';
 import { useApi } from '../../../hooks/useApi';
 import toast from 'react-hot-toast';
 import { getOtaPayer, getOtaName } from '../../../utils/otaPayer';
+import ChangeOccupancyPanel from '../../reservations/components/ChangeOccupancyPanel';
 
 export default function CheckOutModal({
   showCheckOutModal, setShowCheckOutModal, checkOutData, selectedRoom,
@@ -54,6 +55,7 @@ export default function CheckOutModal({
   const groupId = checkOutData?.group_id;
   const [groupPay, setGroupPay] = useState(null);
   const [adjusting, setAdjusting] = useState(false);
+  const [groupTick, setGroupTick] = useState(0); // bump to reload the group table
   useEffect(() => {
     if (!showCheckOutModal || !groupId) { setGroupPay(null); return; }
     let alive = true;
@@ -61,7 +63,7 @@ export default function CheckOutModal({
       .then(r => { if (alive) setGroupPay(r.data); })
       .catch(() => { if (alive) setGroupPay(null); });
     return () => { alive = false; };
-  }, [showCheckOutModal, groupId, coBilling?.paid_amount, coBilling?.grand_total]);
+  }, [showCheckOutModal, groupId, coBilling?.paid_amount, coBilling?.grand_total, groupTick]);
   const groupRooms = groupPay?.rooms || [];
   const groupTotal = groupRooms.reduce((s, r) => s + r.total, 0);
   const groupPaid = groupRooms.reduce((s, r) => s + r.paid, 0);
@@ -69,13 +71,52 @@ export default function CheckOutModal({
   // Net across the group (an OTA's pay-later balance doesn't count): check-out spreads the payment itself
   const groupNet = Math.round(groupRooms.reduce((s, r) => s + (r.balance > 0 && getOtaPayer(r.source, r.ota_payment) ? 0 : r.balance), 0) * 100) / 100;
   const groupUnsettled = groupRooms.length > 0 ? Math.abs(groupNet) >= 1 : checkoutBlocked;
+  // Reload this room's bill in place (after settling / changing occupancy) so the screen stays open
+  const refreshStay = async (patch = {}) => {
+    try {
+      const r = coBilling?.id ? await apiGet(`/billing/${coBilling.id}`, { silent: true }) : null;
+      if (setCheckOutData) setCheckOutData({ ...checkOutData, ...patch, ...(r?.data ? { billing: { ...coBilling, ...r.data } } : {}) });
+    } catch { /* list refresh below still runs */ }
+    setGroupTick(n => n + 1);
+    if (fetchData) fetchData(true);
+  };
+
+  // Settle Group: one payer collects the group's due / takes the group's refund here
+  const [settleAmount, setSettleAmount] = useState('');
+  const [settleMethod, setSettleMethod] = useState('cash');
+  const [settleRef, setSettleRef] = useState('');
+  const [settling, setSettling] = useState(false);
+  useEffect(() => { setSettleAmount(''); setSettleRef(''); }, [groupId, showCheckOutModal]);
+  const settleGroup = async () => {
+    const action = groupNet > 0 ? 'collect' : 'refund';
+    const amt = settleAmount === '' ? Math.abs(groupNet) : parseFloat(settleAmount);
+    if (!(amt > 0)) { toast.error('Enter an amount'); return; }
+    if (!window.confirm(`${action === 'refund' ? 'Refund' : 'Collect'} ${formatCurrency(amt)} (${settleMethod.toUpperCase()}) for group ${groupId}?`)) return;
+    try {
+      setSettling(true);
+      const r = await post(`/billing/group/${groupId}/settle`, {
+        action, amount: amt, payment_method: settleMethod, transaction_ref: settleRef || undefined,
+      }, { silent: true });
+      toast.success(r.data?.message || 'Done', { duration: 6000 });
+      setSettleAmount(''); setSettleRef('');
+      await refreshStay();
+    } catch (err) {
+      toast.error(err?.response?.data?.message || 'Failed');
+    } finally {
+      setSettling(false);
+    }
+  };
+
+  // Change occupancy (Single / Double / Triple)
+  const [showOccupancy, setShowOccupancy] = useState(false);
+  useEffect(() => { setShowOccupancy(false); }, [checkOutData?.id, showCheckOutModal]);
+
   const adjustGroupPayment = async () => {
     try {
       setAdjusting(true);
       const r = await post(`/billing/group/${groupId}/rebalance`, {});
       toast.success(r.data?.message || 'Payment adjusted');
-      setShowCheckOutModal(false);
-      if (fetchData) fetchData(true);
+      await refreshStay();
     } catch (err) {
       toast.error(err?.response?.data?.message || 'Failed to adjust payment');
     } finally {
@@ -148,6 +189,46 @@ export default function CheckOutModal({
                           onClick={adjustGroupPayment}>
                           {adjusting ? <span className="spinner-border spinner-border-sm"></span> : <><i className="bi bi-arrow-left-right me-1"></i>Adjust payment across rooms</>}
                         </button>
+                      </div>
+                    )}
+                    {/* Settle Group: one payer pays the group's due / gets the group's extra back */}
+                    {Math.abs(groupNet) >= 1 && (
+                      <div style={{ marginTop: 10, paddingTop: 10, borderTop: '1px dashed #f59e0b' }}>
+                        <div style={{ fontSize: 13, fontWeight: 700, color: groupNet > 0 ? '#b91c1c' : '#15803d', marginBottom: 6 }}>
+                          <i className={`bi ${groupNet > 0 ? 'bi-cash-coin' : 'bi-arrow-counterclockwise'} me-1`}></i>
+                          Settle group: {groupNet > 0 ? `collect ${formatCurrency(groupNet)}` : `refund ${formatCurrency(-groupNet)}`}
+                        </div>
+                        <div className="row g-2 align-items-end">
+                          <div className="col-3">
+                            <label style={{ fontSize: 11, color: '#92400e' }}>Amount</label>
+                            <input type="number" min="0" className="form-control form-control-sm" style={{ borderRadius: 6 }}
+                              placeholder={String(Math.abs(groupNet))} value={settleAmount} onChange={e => setSettleAmount(e.target.value)} />
+                          </div>
+                          <div className="col-3">
+                            <label style={{ fontSize: 11, color: '#92400e' }}>Method</label>
+                            <select className="form-select form-select-sm" style={{ borderRadius: 6 }} value={settleMethod} onChange={e => setSettleMethod(e.target.value)}>
+                              <option value="cash">Cash</option>
+                              <option value="upi">UPI</option>
+                              <option value="card">Card</option>
+                              <option value="bank_transfer">Bank transfer</option>
+                            </select>
+                          </div>
+                          <div className="col-3">
+                            <label style={{ fontSize: 11, color: '#92400e' }}>Reference</label>
+                            <input className="form-control form-control-sm" style={{ borderRadius: 6 }} placeholder="Optional"
+                              value={settleRef} onChange={e => setSettleRef(e.target.value)} />
+                          </div>
+                          <div className="col-3">
+                            <button type="button" className="btn btn-sm w-100" disabled={settling}
+                              style={{ background: groupNet > 0 ? '#dc2626' : '#16a34a', color: '#fff', fontWeight: 700, borderRadius: 6 }}
+                              onClick={settleGroup}>
+                              {settling ? <span className="spinner-border spinner-border-sm"></span> : groupNet > 0 ? 'Collect' : 'Refund'}
+                            </button>
+                          </div>
+                        </div>
+                        <div style={{ fontSize: 11, color: '#92400e', marginTop: 4 }}>
+                          Spread across the rooms automatically. Then click Check Out Entire Group.
+                        </div>
                       </div>
                     )}
                   </div>
@@ -244,11 +325,24 @@ export default function CheckOutModal({
                   </tr>
                 </thead>
                 <tbody>
-                  {/* Room Charges */}
-                  <tr>
-                    <td>Room Charges ({coNights} night{coNights !== 1 ? 's' : ''} x {formatCurrency(coRate)})</td>
-                    <td className="text-end">{formatCurrency(roomCharges)}</td>
-                  </tr>
+                  {/* Room Charges (one line per rate when the rate changed mid-stay) */}
+                  {(() => {
+                    const roomLines = (coBilling?.items || []).filter(i => i.item_type === 'room_charge');
+                    if (roomLines.length > 1) {
+                      return roomLines.map(i => (
+                        <tr key={`rc-${i.id}`}>
+                          <td>{i.description}</td>
+                          <td className="text-end">{formatCurrency(parseFloat(i.amount) || 0)}</td>
+                        </tr>
+                      ));
+                    }
+                    return (
+                      <tr>
+                        <td>Room Charges ({coNights} night{coNights !== 1 ? 's' : ''} x {formatCurrency(coRate)})</td>
+                        <td className="text-end">{formatCurrency(roomCharges)}</td>
+                      </tr>
+                    );
+                  })()}
 
                   {/* Restaurant Charges - Itemized */}
                   {restaurantCharges > 0 && (
@@ -339,6 +433,33 @@ export default function CheckOutModal({
                 </tbody>
               </table>
             </div>
+
+            {/* Change Occupancy (Single / Double / Triple) */}
+            {checkOutData?.id && !isHourly && (
+              <div className="col-12">
+                <div style={{ background: '#f5f3ff', border: '1px solid #c4b5fd', borderRadius: 12, padding: 16 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: showOccupancy ? 12 : 0 }}>
+                    <label style={{ fontSize: 14, fontWeight: 600, color: '#6d28d9', display: 'flex', alignItems: 'center', gap: 8 }}>
+                      <i className="bi bi-people"></i> Change Occupancy
+                      <span style={{ fontSize: 12, fontWeight: 400, color: '#7c3aed' }}>({checkOutData.adults || '-'} adult{checkOutData.adults > 1 ? 's' : ''})</span>
+                    </label>
+                    <div className="form-check form-switch">
+                      <input className="form-check-input" type="checkbox" style={{ width: 40, height: 20 }}
+                        checked={showOccupancy} onChange={e => setShowOccupancy(e.target.checked)} />
+                    </div>
+                  </div>
+                  {showOccupancy && (
+                    <ChangeOccupancyPanel
+                      key={`${checkOutData.id}-${checkOutData.adults}`}
+                      reservation={checkOutData}
+                      room={checkOutData.room || checkOutData.Room || selectedRoom || coRoom}
+                      onCancel={() => setShowOccupancy(false)}
+                      onDone={async (_res, patch) => { setShowOccupancy(false); await refreshStay(patch); }}
+                    />
+                  )}
+                </div>
+              </div>
+            )}
 
             {/* Room Transfer Section */}
             <div className="col-12">

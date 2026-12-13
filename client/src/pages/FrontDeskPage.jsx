@@ -9,7 +9,6 @@ import {
   CheckInModal,
   CheckOutModal,
   CancelModal,
-  BanquetModal,
 } from '../features/front-desk';
 
 export default function FrontDeskPage() {
@@ -37,7 +36,6 @@ export default function FrontDeskPage() {
       <CheckInModal {...fd} />
       <CheckOutModal {...fd} />
       <CancelModal {...fd} />
-      <BanquetModal {...fd} />
     </>
   );
 }

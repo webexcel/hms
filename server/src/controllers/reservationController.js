@@ -1353,6 +1353,146 @@ const moveAdvance = async (req, res, next) => {
   }
 };
 
+// ─── Change occupancy (e.g. Double → Triple) for a guest already checked in ───
+const r2 = (n) => Math.round(n * 100) / 100;
+const istToday = () => new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10);
+const miscForAdults = (room, adults) => {
+  if (!room) return 0;
+  if (adults === 1) return parseFloat(room.single_misc) || 0;
+  if (adults === 2) return parseFloat(room.double_misc) || 0;
+  return parseFloat(room.triple_misc) || 0;
+};
+const OCC_LABEL = (a) => (a >= 3 ? 'Triple' : a === 2 ? 'Double' : 'Single');
+
+// Re-price the last `nights` nights covered by `items` (newest item = end of stay) at `unit`.
+// An item that straddles the change is split: earlier nights keep the old price.
+// Nights not covered by any item (e.g. no misc charge before) get a new item.
+const repriceTail = async (BillingItem, billingId, items, nights, unit, { itemType, gstRate, hsn, describe }) => {
+  let left = nights;
+  const created = [];
+  const sorted = [...items].sort((a, b) => b.id - a.id);
+  const make = async (qty) => created.push(await BillingItem.create({
+    billing_id: billingId, item_type: itemType, description: describe(qty, unit),
+    quantity: qty, unit_price: unit, amount: r2(qty * unit),
+    gst_rate: gstRate(r2(qty * unit)), hsn_code: hsn, date: new Date(),
+  }));
+  for (const it of sorted) {
+    if (left <= 0) break;
+    const qty = parseInt(it.quantity) || 0;
+    if (qty <= 0) continue;
+    if (left >= qty) {
+      if (unit > 0) {
+        await it.update({ description: describe(qty, unit), unit_price: unit, amount: r2(qty * unit), gst_rate: gstRate(r2(qty * unit)) });
+      } else {
+        await it.destroy();
+        it._gone = true;
+      }
+      left -= qty;
+    } else {
+      const keep = qty - left;
+      const oldUnit = parseFloat(it.unit_price) || 0;
+      await it.update({ quantity: keep, amount: r2(keep * oldUnit), description: describe(keep, oldUnit), gst_rate: gstRate(r2(keep * oldUnit)) });
+      if (unit > 0) await make(left);
+      left = 0;
+    }
+  }
+  if (left > 0 && unit > 0) await make(left);
+
+  // Every line at the same price again (e.g. changed back) → one plain line
+  const lines = [...items.filter(i => !i._gone), ...created];
+  if (lines.length > 1 && lines.every(i => parseFloat(i.unit_price) === parseFloat(lines[0].unit_price))) {
+    const u = parseFloat(lines[0].unit_price) || 0;
+    const qty = lines.reduce((s, i) => s + (parseInt(i.quantity) || 0), 0);
+    const [keep, ...rest] = lines.sort((a, b) => a.id - b.id);
+    await keep.update({
+      quantity: qty, amount: r2(qty * u), gst_rate: gstRate(r2(qty * u)),
+      description: describe(qty, u).replace(/ \((Single|Double|Triple) from [^)]*\)$/, ''),
+    });
+    for (const x of rest) await x.destroy();
+  }
+};
+
+// PUT /:id/occupancy  { adults, rate_per_night, from: 'today' | 'whole_stay' }
+const changeOccupancy = async (req, res, next) => {
+  try {
+    const { Reservation, Room, Billing, BillingItem } = req.db;
+    const { getGstRateByItemType, getHsnCode } = require('../utils/gst');
+    const reservation = await Reservation.findByPk(req.params.id, { include: [{ model: Room, as: 'room' }] });
+    if (!reservation) return res.status(404).json({ message: 'Reservation not found' });
+    if (reservation.status !== 'checked_in') return res.status(400).json({ message: 'Occupancy can be changed only for a checked-in guest' });
+    if (reservation.booking_type === 'hourly') return res.status(400).json({ message: 'Not for short stays — convert to a nightly stay first' });
+
+    const adults = parseInt(req.body.adults);
+    const maxOcc = parseInt(reservation.room?.max_occupancy) || 0;
+    if (!adults || adults < 1) return res.status(400).json({ message: 'Choose the number of adults' });
+    if (maxOcc && adults > maxOcc + (parseInt(reservation.room?.max_extra_beds) || 0)) {
+      return res.status(400).json({ message: `Room ${reservation.room.room_number} takes at most ${maxOcc + (parseInt(reservation.room?.max_extra_beds) || 0)} adults (incl. extra bed)` });
+    }
+    const isComp = !!reservation.is_complimentary;
+    const oldRate = parseFloat(reservation.rate_per_night) || 0;
+    const newRate = isComp ? 0 : r2(parseFloat(req.body.rate_per_night));
+    if (!isComp && !(newRate > 0)) return res.status(400).json({ message: 'Enter the new rate per night' });
+
+    const billing = await Billing.findOne({ where: { reservation_id: reservation.id } });
+    if (!billing) return res.status(400).json({ message: 'No bill for this stay — create billing first' });
+
+    const nights = parseInt(reservation.nights) || Math.max(1, dayjs(reservation.check_out_date).diff(dayjs(reservation.check_in_date), 'day'));
+    const elapsed = Math.min(nights, Math.max(0, dayjs(istToday()).diff(dayjs(reservation.check_in_date), 'day')));
+    // Checked in today, or past the booked check-out (no nights left) → whole stay
+    const wholeStay = req.body.from === 'whole_stay' || elapsed === 0 || elapsed >= nights;
+    const changeNights = wholeStay ? nights : nights - elapsed;
+
+    const prevAdults = parseInt(reservation.adults) || 1;
+    const roomNo = reservation.room?.room_number || '';
+    const fromLabel = wholeStay ? '' : ` (${OCC_LABEL(adults)} from ${dayjs(istToday()).format('DD-MM')})`;
+    const allItems = await BillingItem.findAll({ where: { billing_id: billing.id } });
+
+    if (!isComp) {
+      // Only the nightly room lines ("Room 103 - 2 night(s) @ ₹x/night"), never manual room charges
+      const roomItems = allItems.filter(i => i.item_type === 'room_charge' && /night\(s\) @/i.test(i.description || ''));
+      if (!roomItems.length) return res.status(400).json({ message: 'No nightly room charge on this bill — change it in Billing' });
+      await repriceTail(BillingItem, billing.id, roomItems, changeNights, newRate, {
+        itemType: 'room_charge', hsn: getHsnCode('room_charge'),
+        gstRate: (amt) => getGstRateByItemType('room_charge', amt),
+        describe: (q, u) => `Room ${roomNo} - ${q} night(s) @ ₹${u}/night${u === newRate ? fromLabel : ''}`,
+      });
+      const miscItems = allItems.filter(i => i.item_type === 'service' && /^Misc Charges/i.test(i.description || ''));
+      await repriceTail(BillingItem, billing.id, miscItems, changeNights, miscForAdults(reservation.room, adults), {
+        itemType: 'service', hsn: '', gstRate: () => 0,
+        describe: (q, u) => `Misc Charges - ${q} night(s) @ ₹${u}/night`,
+      });
+    }
+
+    await recalculateBillingTotals(billing, BillingItem);
+    const roomTotal = (await BillingItem.findAll({ where: { billing_id: billing.id, item_type: 'room_charge' } }))
+      .reduce((s, i) => s + (parseFloat(i.amount) || 0), 0);
+    const extraBeds = parseInt(reservation.extra_beds) || 0;
+    const extraBedCharge = parseFloat(reservation.extra_bed_charge) || 0;
+    await reservation.update({
+      adults,
+      ...(isComp ? {} : { rate_per_night: newRate }),
+      total_amount: r2(roomTotal + nights * extraBeds * extraBedCharge),
+    });
+
+    if (req.db.AuditLog) {
+      logAudit(req.db.AuditLog, {
+        action: 'change_occupancy', entity_type: 'Reservation', entity_id: reservation.id,
+        user_id: req.user?.id, ip_address: req.ip,
+        old_values: { adults: prevAdults, rate_per_night: oldRate },
+        new_values: { adults, rate_per_night: isComp ? oldRate : newRate, nights_changed: changeNights, whole_stay: wholeStay },
+      }).catch(() => {});
+    }
+
+    const updatedBilling = await Billing.findByPk(billing.id, { include: [{ model: BillingItem, as: 'items' }] });
+    res.json({
+      message: `Room ${roomNo}: ${OCC_LABEL(prevAdults)} → ${OCC_LABEL(adults)}${isComp ? '' : ` @ ₹${newRate}/night`} for ${wholeStay ? 'the whole stay' : `${changeNights} night(s) from today`}. New bill total ₹${updatedBilling.grand_total}`,
+      billing: updatedBilling,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
 const UNDO_CHECKOUT_HOURS = 48;
 const undoCheckOut = async (req, res, next) => {
   try {
@@ -2505,6 +2645,7 @@ const checkOutSummaryPdf = async (req, res, next) => {
 };
 
 module.exports = {
+  changeOccupancy,
   moveAdvance,
   setOtaPayment,
   undoCheckOut,

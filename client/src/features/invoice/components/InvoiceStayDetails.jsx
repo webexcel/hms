@@ -1,5 +1,39 @@
 import { formatDate, formatCurrency, capitalize } from '../../../utils/formatters';
 
+function EventDetails({ banquet }) {
+  const cell = (label, value) => (
+    <div className="col-6">
+      <div className="info-row flex-column">
+        <span className="info-label">{label}</span>
+        <span className="info-value"><strong>{value || '-'}</strong></span>
+      </div>
+    </div>
+  );
+  return (
+    <div className="info-section">
+      <div className="info-header">
+        <i className="bi bi-building me-2"></i>Event Details
+      </div>
+      <div className="info-body">
+        <div className="row">
+          {cell('Hall', banquet.hall_name)}
+          {cell('Booking #', banquet.booking_number)}
+        </div>
+        <div className="row mt-2">
+          {cell('Event Date', formatDate(banquet.event_date))}
+          {cell('Session', banquet.session)}
+        </div>
+        {(banquet.event_type || banquet.expected_guests) && (
+          <div className="row mt-2">
+            {cell('Event', capitalize(banquet.event_type || ''))}
+            {cell('Guests', banquet.expected_guests)}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
 export default function InvoiceStayDetails({ invoice, reservation }) {
   return (
     <div className="row mb-4">
@@ -27,6 +61,7 @@ export default function InvoiceStayDetails({ invoice, reservation }) {
         </div>
       </div>
       <div className="col-md-6">
+        {invoice.banquet ? <EventDetails banquet={invoice.banquet} /> : (
         <div className="info-section">
           <div className="info-header">
             <i className="bi bi-door-open me-2"></i>Stay Details
@@ -75,6 +110,7 @@ export default function InvoiceStayDetails({ invoice, reservation }) {
             </div>
           </div>
         </div>
+        )}
       </div>
     </div>
   );

@@ -38,7 +38,6 @@ export default function useFrontDesk() {
   const [showRoomModal, setShowRoomModal] = useState(false);
   const [showCheckInModal, setShowCheckInModal] = useState(false);
   const [showCheckOutModal, setShowCheckOutModal] = useState(false);
-  const [showBanquetModal, setShowBanquetModal] = useState(false);
   const [panelTab, setPanelTab] = useState('arrivals');
   const [checkInData, setCheckInData] = useState(null);
   const [checkOutData, setCheckOutData] = useState(null);
@@ -78,25 +77,6 @@ export default function useFrontDesk() {
   const [transferAdjustRate, setTransferAdjustRate] = useState(false);
   const [transferLoading, setTransferLoading] = useState(false);
 
-  // Banquet booking form state
-  const [banquetForm, setBanquetForm] = useState({
-    customer_name: '',
-    contact_number: '',
-    event_date: '',
-    session: '',
-    event_type: '',
-    expected_guests: '',
-    catering: 'no',
-    decoration: 'no',
-    special_requests: '',
-    advance_amount: '',
-    payment_mode: '',
-    payment_ref: ''
-  });
-  const [adjustHallRate, setAdjustHallRate] = useState(false);
-  const [newHallRate, setNewHallRate] = useState('');
-  const [hallRateReason, setHallRateReason] = useState('');
-  const [otherHallReason, setOtherHallReason] = useState('');
 
   // Walk-in booking form state
   const [showBookingModal, setShowBookingModal] = useState(false);
@@ -745,7 +725,11 @@ export default function useFrontDesk() {
   const coBilling = checkOutData?.billing || null;
   const coNights = checkOutData?.nights || checkOutData?.total_nights || (checkOutData?.check_in_date && checkOutData?.check_out_date ? Math.max(1, Math.ceil((new Date(checkOutData.check_out_date) - new Date(checkOutData.check_in_date)) / 86400000)) : 0);
   const coRate = parseFloat(checkOutData?.rate_per_night) || 0;
-  const roomCharges = coNights * coRate;
+  // Room lines on the bill (more than one after an occupancy/rate change mid-stay)
+  const coRoomItems = (coBilling?.items || []).filter(i => i.item_type === 'room_charge');
+  const roomCharges = coRoomItems.length
+    ? Math.round(coRoomItems.reduce((s, i) => s + (parseFloat(i.amount) || 0), 0) * 100) / 100
+    : coNights * coRate;
   // Restaurant bills posted to the room live on the bill as 'restaurant' items
   const billRestaurantItems = (coBilling?.items || []).filter(i => i.item_type === 'restaurant');
   const restaurantCharges = checkOutData?.restaurant_charges
@@ -776,14 +760,6 @@ export default function useFrontDesk() {
     ? parseFloat(rmBilling.balance_due) || (parseFloat(rmBilling.grand_total || 0) - parseFloat(rmBilling.paid_amount || 0))
     : roomReservation ? (roomReservation.total_amount || 0) - (roomReservation.advance_paid || 0) : 0;
 
-  // Banquet pricing
-  const sessionRates = { morning: 15000, afternoon: 15000, evening: 20000, fullday: 45000 };
-  const decorationRates = { no: 0, basic: 5000, premium: 15000 };
-  const hallBaseRate = sessionRates[banquetForm.session] || 0;
-  const effectiveHallRate = adjustHallRate && newHallRate ? Number(newHallRate) : hallBaseRate;
-  const decorationCost = decorationRates[banquetForm.decoration] || 0;
-  const banquetGst = (effectiveHallRate + decorationCost) * 0.18;
-  const banquetTotal = effectiveHallRate + decorationCost + banquetGst;
 
   return {
     // Navigation
@@ -803,7 +779,6 @@ export default function useFrontDesk() {
     showRoomModal, setShowRoomModal,
     showCheckInModal, setShowCheckInModal,
     showCheckOutModal, setShowCheckOutModal,
-    showBanquetModal, setShowBanquetModal,
     panelTab, setPanelTab,
     checkInData, setCheckInData,
     checkOutData, setCheckOutData,
@@ -838,12 +813,6 @@ export default function useFrontDesk() {
     transferReason, setTransferReason,
     transferAdjustRate, setTransferAdjustRate,
     transferLoading, setTransferLoading,
-    // Banquet booking form state
-    banquetForm, setBanquetForm,
-    adjustHallRate, setAdjustHallRate,
-    newHallRate, setNewHallRate,
-    hallRateReason, setHallRateReason,
-    otherHallReason, setOtherHallReason,
     // Walk-in booking form state
     showBookingModal, setShowBookingModal,
     bookingType, setBookingType,
@@ -871,7 +840,6 @@ export default function useFrontDesk() {
     coGuest, coRoom, coBilling, coNights, coRate, roomCharges, restaurantCharges, restaurantItems,
     coSubtotal, restaurantGst, roomGst, coGst, coGrandTotal, coAdvance, coBalance,
     roomReservation, rmGuest, rmBalance,
-    sessionRates, decorationRates, hallBaseRate, effectiveHallRate, decorationCost, banquetGst, banquetTotal,
     availableRoomsForGroup, availableTransferRooms, selectedTransferRoom,
     // Handler functions
     fetchData, handleRoomClick, handleCreateBooking, handleCheckIn, handleCheckOut,

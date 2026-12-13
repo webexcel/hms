@@ -8,6 +8,7 @@ import { capitalize } from '../../utils/formatters';
 const PAGE_TITLES = {
   '/front-desk': 'Front Desk',
   '/reservations': 'Reservations',
+  '/banquet': 'Banquet Hall',
   '/guests': 'Guests',
   '/billing': 'Billing',
   '/restaurant': 'Restaurant',

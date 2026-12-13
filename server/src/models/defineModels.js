@@ -2154,6 +2154,34 @@ function defineTenantModels(sequelize) {
   // AuditLog <-> OtaChannel
   AuditLog.belongsTo(OtaChannel, { foreignKey: 'channel_id', as: 'otaChannel' });
 
+  // ─── BanquetBooking ────────────────────────────────────────────────
+  // Charges and payments live on a normal Billing (reservation_id null), so they reach
+  // Cash Ledger, Shift Handover and the GST invoice like room bills do.
+  const BanquetBooking = sequelize.define('BanquetBooking', {
+    id: { type: DataTypes.INTEGER, primaryKey: true, autoIncrement: true },
+    booking_number: { type: DataTypes.STRING(20), allowNull: true },
+    event_date: { type: DataTypes.DATEONLY, allowNull: false },
+    session: { type: DataTypes.STRING(20), allowNull: false },
+    event_type: { type: DataTypes.STRING(30), allowNull: true },
+    customer_name: { type: DataTypes.STRING(120), allowNull: false },
+    phone: { type: DataTypes.STRING(20), allowNull: false },
+    company_name: { type: DataTypes.STRING(150), allowNull: true },
+    gstin: { type: DataTypes.STRING(20), allowNull: true },
+    expected_guests: { type: DataTypes.INTEGER, allowNull: true },
+    status: { type: DataTypes.ENUM('booked', 'completed', 'cancelled'), defaultValue: 'booked' },
+    notes: { type: DataTypes.TEXT, allowNull: true },
+    cancel_reason: { type: DataTypes.STRING(255), allowNull: true },
+    guest_id: { type: DataTypes.INTEGER, allowNull: true },
+    billing_id: { type: DataTypes.INTEGER, allowNull: true },
+    created_by: { type: DataTypes.INTEGER, allowNull: true },
+  }, {
+    tableName: 'banquet_bookings',
+    indexes: [{ fields: ['event_date'] }, { fields: ['billing_id'] }],
+  });
+  BanquetBooking.belongsTo(Billing, { foreignKey: 'billing_id', as: 'billing' });
+  BanquetBooking.belongsTo(Guest, { foreignKey: 'guest_id', as: 'guest' });
+  BanquetBooking.belongsTo(User, { foreignKey: 'created_by', as: 'creator' });
+
   return {
     sequelize,
     User,
@@ -2195,6 +2223,7 @@ function defineTenantModels(sequelize) {
     WebhookEvent,
     RoomTypeInventory,
     OtaReconciliation,
+    BanquetBooking,
   };
 }
 

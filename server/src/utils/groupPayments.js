@@ -110,4 +110,68 @@ function owedByOta(source, otaPayment) {
   return OTA_SOURCES.includes(key) || OTA_SOURCES.includes(key.replace(/_/g, ''));
 }
 
-module.exports = { rebalanceGroup, describeMoves, owedByOta };
+const METHODS = ['cash', 'card', 'upi', 'bank_transfer'];
+
+/**
+ * One payer settles the whole group: spread payments first, then either collect what the group
+ * still owes (spread over the rooms that owe, primary first) or refund the group's extra
+ * (from the rooms holding it). Rooms an OTA pays later are left alone.
+ * action: 'collect' | 'refund'; amount defaults to the full due / extra.
+ */
+async function settleGroup(db, groupId, { action, amount, method, ref, userId = null, ip = null }) {
+  const { Billing, Payment, sequelize } = db;
+  if (!METHODS.includes(method)) throw Object.assign(new Error('Choose a payment method'), { status: 400 });
+  const spread = await rebalanceGroup(db, groupId, { userId, ip });
+  const owing = spread.rooms.filter(x => x.balance >= 0.01 && !owedByOta(x.source, x.ota_payment));
+  const extra = spread.rooms.filter(x => x.balance <= -0.01);
+  const due = r2(owing.reduce((s, x) => s + x.balance, 0));
+  const refundable = r2(extra.reduce((s, x) => s - x.balance, 0));
+  const targets = action === 'refund' ? extra : owing;
+  const max = action === 'refund' ? refundable : due;
+  if (!['collect', 'refund'].includes(action)) throw Object.assign(new Error('Unknown action'), { status: 400 });
+  if (max <= 0) {
+    throw Object.assign(new Error(action === 'refund' ? 'Nothing to refund for this group' : 'Nothing due for this group'), { status: 400 });
+  }
+  const amt = amount ? r2(parseFloat(amount)) : max;
+  if (!(amt > 0)) throw Object.assign(new Error('Enter an amount'), { status: 400 });
+  if (amt > max + 0.001) {
+    throw Object.assign(new Error(`${action === 'refund' ? 'Refund' : 'Payment'} ₹${amt} is more than the group's ${action === 'refund' ? 'extra' : 'due'} ₹${max}`), { status: 400 });
+  }
+
+  const parts = [];
+  await sequelize.transaction(async (t) => {
+    let left = amt;
+    for (const x of targets) {
+      if (left <= 0) break;
+      const part = r2(Math.min(left, Math.abs(x.balance)));
+      if (part <= 0) continue;
+      const billing = await Billing.findOne({ where: { reservation_id: x.reservation_id }, transaction: t });
+      await Payment.create({
+        billing_id: billing.id, amount: part, payment_type: action === 'refund' ? 'refund' : 'payment',
+        payment_method: method, transaction_ref: ref || null, payment_date: new Date(), received_by: userId,
+        notes: action === 'refund' ? `Group refund (${groupId})` : `Group payment (${groupId})`,
+      }, { transaction: t });
+      const paid = r2((parseFloat(billing.paid_amount) || 0) + (action === 'refund' ? -part : part));
+      const total = parseFloat(billing.grand_total) || 0;
+      await billing.update({
+        paid_amount: paid,
+        balance_due: r2(total - paid),
+        payment_status: action === 'refund' && paid <= 0 ? 'refunded' : derivePaymentStatus(paid, total),
+      }, { transaction: t });
+      parts.push({ room: x.room, amount: part });
+      left = r2(left - part);
+    }
+  });
+
+  if (db.AuditLog) {
+    const { logAudit } = require('./auditLogger');
+    logAudit(db.AuditLog, {
+      action: action === 'refund' ? 'group_refund' : 'group_payment', entity_type: 'Group', entity_id: spread.rooms[0]?.reservation_id,
+      user_id: userId, ip_address: ip, new_values: { group_id: groupId, amount: amt, method, ref, parts },
+    }).catch(() => {});
+  }
+  const after = await rebalanceGroup(db, groupId, { preview: true });
+  return { action, amount: amt, parts, moves: spread.moves, rooms: after.rooms };
+}
+
+module.exports = { rebalanceGroup, describeMoves, owedByOta, settleGroup };

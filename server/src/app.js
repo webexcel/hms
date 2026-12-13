@@ -30,6 +30,7 @@ const webhookRoutes = require('./routes/webhooks');
 const tenantRoutes = require('./routes/tenants');
 const publicRoutes = require('./routes/public');
 const expenseRoutes = require('./routes/expenses');
+const banquetRoutes = require('./routes/banquet');
 
 const app = express();
 
@@ -155,6 +156,7 @@ app.use('/api/v1/reports', reportRoutes);
 app.use('/api/v1/settings', settingsRoutes);
 app.use('/api/v1/shift-handover', shiftHandoverRoutes);
 app.use('/api/v1/expenses', expenseRoutes);
+app.use('/api/v1/banquet', banquetRoutes);
 app.use('/api/v1/users', userRoutes);
 app.use('/api/v1/channels', channelRoutes);
 app.use('/api/v1/webhooks', webhookRoutes);

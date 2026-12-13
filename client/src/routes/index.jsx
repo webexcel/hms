@@ -27,6 +27,7 @@ import FormatBReportPage from '../pages/FormatBReportPage';
 import CashLedgerPage from '../pages/CashLedgerPage';
 import HrCashLedgerPage from '../pages/HrCashLedgerPage';
 import RoomActivityPage from '../pages/RoomActivityPage';
+import BanquetPage from '../pages/BanquetPage';
 
 const R = ['admin', 'manager', 'front_desk'];
 const ALL = ['admin', 'manager', 'front_desk', 'housekeeping', 'restaurant', 'staff'];
@@ -51,6 +52,9 @@ export default function AppRoutes() {
         <Route index element={<Navigate to="/front-desk" replace />} />
         <Route path="front-desk" element={
           <ProtectedRoute roles={['admin', 'manager', 'front_desk']}><FrontDeskPage /></ProtectedRoute>
+        } />
+        <Route path="banquet" element={
+          <ProtectedRoute roles={['admin', 'manager', 'front_desk']}><BanquetPage /></ProtectedRoute>
         } />
         <Route path="reservations" element={
           <ProtectedRoute roles={['admin', 'manager', 'front_desk']}><ReservationsPage /></ProtectedRoute>

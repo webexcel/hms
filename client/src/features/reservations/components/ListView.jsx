@@ -5,6 +5,8 @@ import { getOtaPayer, getOtaName } from '../../../utils/otaPayer';
 import { useState } from 'react';
 import { useAuth } from '../../../context/AuthContext';
 import MoveAdvanceModal from './MoveAdvanceModal';
+import ChangeOccupancyPanel from './ChangeOccupancyPanel';
+import { Modal } from 'react-bootstrap';
 
 const METHOD_LABELS = { cash: 'Cash', upi: 'UPI', card: 'Card', bank_transfer: 'Bank' };
 
@@ -31,6 +33,7 @@ export default function ListView({ reservations, loading, actionLoading, onActio
   const { user } = useAuth();
   const canUndoCheckout = ['admin', 'manager'].includes(user?.role);
   const [moveAdvanceRes, setMoveAdvanceRes] = useState(null);
+  const [occupancyRes, setOccupancyRes] = useState(null);
   if (loading) {
     return (
       <div className="text-center p-5">
@@ -204,6 +207,17 @@ export default function ListView({ reservations, loading, actionLoading, onActio
                     <i className="bi bi-arrow-left-right"></i>
                   </button>
                 )}
+                {res.status === 'checked_in' && res.booking_type !== 'hourly' && (
+                  <button
+                    className="btn-icon"
+                    title="Change Occupancy (Single / Double / Triple)"
+                    onClick={() => setOccupancyRes(res)}
+                    disabled={isLoading}
+                    style={{ color: '#7c3aed' }}
+                  >
+                    <i className="bi bi-people"></i>
+                  </button>
+                )}
                 {res.status === 'checked_in' && (
                   <button
                     className="btn-icon"
@@ -242,6 +256,25 @@ export default function ListView({ reservations, loading, actionLoading, onActio
           );
         })}
       </div>
+
+      <Modal show={!!occupancyRes} onHide={() => setOccupancyRes(null)} centered>
+        <Modal.Header closeButton>
+          <Modal.Title style={{ fontSize: 17 }}>
+            <i className="bi bi-people me-2" style={{ color: '#7c3aed' }}></i>
+            Change Occupancy — Room {occupancyRes?.room?.room_number || occupancyRes?.Room?.room_number || ''}
+          </Modal.Title>
+        </Modal.Header>
+        <Modal.Body>
+          {occupancyRes && (
+            <ChangeOccupancyPanel
+              reservation={occupancyRes}
+              room={occupancyRes.room || occupancyRes.Room}
+              onCancel={() => setOccupancyRes(null)}
+              onDone={() => { setOccupancyRes(null); onPageChange(currentPage || 1); }}
+            />
+          )}
+        </Modal.Body>
+      </Modal>
 
       {moveAdvanceRes && (
         <MoveAdvanceModal
