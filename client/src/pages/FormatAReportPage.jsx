@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import { useApi } from '../hooks/useApi';
 import { formatCurrency } from '../utils/formatters';
 import dayjs from 'dayjs';
+import ShiftBreakup from '../features/shift-handover/components/ShiftBreakup';
 
 const HOTEL_NAME = 'Hotel Udhayam International';
 const HOTEL_ADDRESS = 'Travellers Bungalow Road, Thiruchendur, Thoothukudi, Tamil Nadu 628215';
@@ -571,6 +572,9 @@ export default function FormatAReportPage() {
             </div>
           </div>
         </div>
+
+        {/* Every transaction of this shift, by type and mode */}
+        {!viewingReport && <ShiftBreakup report={report} />}
 
         {/* Room Activity Table */}
         {report && (() => {

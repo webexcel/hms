@@ -608,11 +608,23 @@ const getFormatA = async (req, res, next) => {
             },
           ],
         },
+        ...(req.db.User ? [{ model: req.db.User, as: 'receivedBy', attributes: ['full_name', 'username'], required: false }] : []),
       ],
       order: [['created_at', 'ASC']],
     });
 
+    // kind matches how the totals are split: refund / advance (notes say advance) / checkout
+    const paymentKind = (p) => {
+      if (p.payment_type === 'refund') return 'refund';
+      const banquet = String(p.billing?.invoice_number || '').startsWith('BQ-');
+      const advance = !!(p.notes && p.notes.toLowerCase().includes('advance'));
+      if (banquet) return advance ? 'banquet_advance' : 'banquet_payment';
+      return advance ? 'advance' : 'checkout';
+    };
     const paymentList = payments.map(p => ({
+      kind: paymentKind(p),
+      at: p.payment_date || p.created_at || p.createdAt,
+      staff: p.receivedBy ? (p.receivedBy.full_name || p.receivedBy.username) : null,
       id: p.id,
       time: dayjs(p.payment_date || p.created_at).format('hh:mm A'),
       amount: parseFloat(p.amount) || 0,
@@ -891,6 +903,12 @@ const getFormatA = async (req, res, next) => {
       cash_checkout_by_method: cashCheckoutRounded,
       restaurant_by_method: restaurantByMethod,
       refunds_by_method: refundsByMethodRounded,
+      restaurant_orders: restaurantOrders.map(o => ({
+        order_number: o.order_number,
+        at: o.paid_at || o.created_at,
+        mode: (o.payment_method || 'cash').toLowerCase(),
+        amount: parseFloat(o.total) || 0,
+      })),
     });
   } catch (error) {
     next(error);
