@@ -107,6 +107,39 @@ export default function CheckOutModal({
     }
   };
 
+  // Group discount: one figure for the whole group, split across the rooms by their bills
+  const [showGroupDisc, setShowGroupDisc] = useState(false);
+  const [gdType, setGdType] = useState('amount');
+  const [gdValue, setGdValue] = useState('');
+  const [gdReason, setGdReason] = useState('');
+  const [gdSaving, setGdSaving] = useState(false);
+  useEffect(() => { setShowGroupDisc(false); setGdValue(''); setGdReason(''); }, [groupId, showCheckOutModal]);
+  const gdOff = (() => {
+    const v = parseFloat(gdValue) || 0;
+    const off = gdType === 'percent' ? Math.round((groupTotal || 0) * Math.min(100, v) / 100) : Math.round(v);
+    return Math.min(off, Math.floor(groupTotal || 0));
+  })();
+  const applyGroupDiscount = async (remove = false) => {
+    if (!remove && !(gdOff > 0)) { toast.error('Enter the discount'); return; }
+    if (!remove && !gdReason.trim()) { toast.error('Give a reason for the discount'); return; }
+    if (!window.confirm(remove
+      ? `Remove the discounts from all rooms of group ${groupId}?`
+      : `Give ${formatCurrency(gdOff)} discount on the whole group? Group total ${formatCurrency(groupTotal)} → ${formatCurrency(groupTotal - gdOff)}`)) return;
+    try {
+      setGdSaving(true);
+      const r = await post(`/billing/group/${groupId}/discount`, remove
+        ? { discount_value: 0 }
+        : { discount_type: gdType, discount_value: parseFloat(gdValue), discount_reason: gdReason.trim() }, { silent: true });
+      toast.success(r.data?.message || 'Done', { duration: 7000 });
+      setGdValue(''); setGdReason(''); setShowGroupDisc(false);
+      await refreshStay();
+    } catch (err) {
+      toast.error(err?.response?.data?.message || 'Failed');
+    } finally {
+      setGdSaving(false);
+    }
+  };
+
   // Change occupancy (Single / Double / Triple)
   const [showOccupancy, setShowOccupancy] = useState(false);
   useEffect(() => { setShowOccupancy(false); }, [checkOutData?.id, showCheckOutModal]);
@@ -191,6 +224,54 @@ export default function CheckOutModal({
                         </button>
                       </div>
                     )}
+                    {/* Group discount: entered once, split across the rooms */}
+                    <div style={{ marginTop: 8 }}>
+                      {!showGroupDisc ? (
+                        <div className="d-flex gap-3">
+                          <button type="button" className="btn btn-link btn-sm p-0" style={{ fontSize: 12, color: '#7c3aed', fontWeight: 600 }} onClick={() => setShowGroupDisc(true)}>
+                            <i className="bi bi-tag me-1"></i>Group discount
+                          </button>
+                          <button type="button" className="btn btn-link btn-sm p-0" style={{ fontSize: 12, color: '#9ca3af' }} disabled={gdSaving}
+                            title="Take the discount off every room of this group" onClick={() => applyGroupDiscount(true)}>
+                            Remove group discount
+                          </button>
+                        </div>
+                      ) : (
+                        <div style={{ background: '#faf5ff', border: '1px solid #e9d5ff', borderRadius: 8, padding: 10 }}>
+                          <div style={{ fontSize: 13, fontWeight: 700, color: '#6b21a8', marginBottom: 6 }}>
+                            <i className="bi bi-tag me-1"></i>Group discount — split across {groupRooms.length} rooms
+                          </div>
+                          <div className="row g-2 align-items-end">
+                            <div className="col-4">
+                              <label style={{ fontSize: 11, color: '#6b21a8' }}>Discount (incl. GST)</label>
+                              <div className="input-group input-group-sm">
+                                <select className="form-select form-select-sm" style={{ maxWidth: 76, flex: "0 0 76px" }} value={gdType} onChange={e => setGdType(e.target.value)}>
+                                  <option value="amount">₹</option>
+                                  <option value="percent">%</option>
+                                </select>
+                                <input type="number" min="0" className="form-control form-control-sm" value={gdValue} onChange={e => setGdValue(e.target.value)} />
+                              </div>
+                            </div>
+                            <div className="col-5">
+                              <label style={{ fontSize: 11, color: '#6b21a8' }}>Reason *</label>
+                              <input className="form-control form-control-sm" placeholder="e.g. group rate agreed" value={gdReason} onChange={e => setGdReason(e.target.value)} />
+                            </div>
+                            <div className="col-3 d-flex gap-1">
+                              <button type="button" className="btn btn-sm w-100" disabled={gdSaving}
+                                style={{ background: '#7c3aed', color: '#fff', fontWeight: 700, borderRadius: 6 }} onClick={() => applyGroupDiscount(false)}>
+                                {gdSaving ? <span className="spinner-border spinner-border-sm"></span> : 'Apply'}
+                              </button>
+                              <button type="button" className="btn btn-sm btn-light" onClick={() => setShowGroupDisc(false)}><i className="bi bi-x"></i></button>
+                            </div>
+                          </div>
+                          {gdOff > 0 && (
+                            <div style={{ fontSize: 12, color: '#6b21a8', marginTop: 6 }}>
+                              Group total {formatCurrency(groupTotal)} → <strong>{formatCurrency(groupTotal - gdOff)}</strong> ({formatCurrency(gdOff)} off, shared by each room's bill)
+                            </div>
+                          )}
+                        </div>
+                      )}
+                    </div>
                     {/* Settle Group: one payer pays the group's due / gets the group's extra back */}
                     {Math.abs(groupNet) >= 1 && (
                       <div style={{ marginTop: 10, paddingTop: 10, borderTop: '1px dashed #f59e0b' }}>

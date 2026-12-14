@@ -22,6 +22,7 @@ router.post('/group/:groupId/payments', billingController.recordGroupPayment);
 router.get('/group/:groupId/rebalance', billingController.rebalanceGroupPayments);
 router.post('/group/:groupId/rebalance', billingController.rebalanceGroupPayments);
 router.post('/group/:groupId/settle', billingController.settleGroupPayments);
+router.post('/group/:groupId/discount', billingController.applyGroupDiscount);
 
 // GET / - list billings with filters and pagination
 router.get('/', billingController.list);

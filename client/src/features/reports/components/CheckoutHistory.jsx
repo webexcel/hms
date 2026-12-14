@@ -280,6 +280,11 @@ export default function CheckoutHistory() {
                         <td>
                           <strong>{d.room_number}</strong>
                           <div style={{ fontSize: 10, color: '#94a3b8' }}>{formatRoomType(d.room_type)}</div>
+                          {d.group_id && d.group_rooms > 1 && (
+                            <span style={{ fontSize: 9, fontWeight: 700, background: '#fef3c7', color: '#92400e', padding: '1px 6px', borderRadius: 8 }}>
+                              Group · {d.group_rooms} rooms
+                            </span>
+                          )}
                         </td>
                         <td className="text-end">{formatCurrency(d.subtotal)}</td>
                         <td className="text-end">{formatCurrency(d.cgst)}</td>
@@ -288,6 +293,20 @@ export default function CheckoutHistory() {
                         <td className="text-end fw-bold">{formatCurrency(d.grand_total)}</td>
                         <td className="text-end" style={{ color: '#16a34a' }}>{formatCurrency(d.net_paid)}</td>
                         <td style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
+                          {d.billing_id && (
+                            <button className="btn btn-sm" style={{ fontSize: 11, padding: '2px 6px', color: '#2563eb', background: 'none', border: 'none' }}
+                              title="Invoice for this room"
+                              onClick={(e) => { e.stopPropagation(); window.open(`/billing/${d.billing_id}/invoice`, '_blank'); }}>
+                              <i className="bi bi-receipt"></i>
+                            </button>
+                          )}
+                          {d.group_id && d.group_rooms > 1 && (
+                            <button className="btn btn-sm" style={{ fontSize: 10, padding: '2px 8px', color: '#92400e', background: '#fef3c7', border: 'none', borderRadius: 10, fontWeight: 700, whiteSpace: 'nowrap' }}
+                              title="One invoice for all rooms of this group"
+                              onClick={(e) => { e.stopPropagation(); window.open(`/billing/group/${d.group_id}/invoice`, '_blank'); }}>
+                              <i className="bi bi-people-fill me-1"></i>Group Invoice
+                            </button>
+                          )}
                           {d.bill_number && (
                             <button className="btn btn-sm" style={{ fontSize: 10, padding: '2px 6px', color: d.is_permanent ? '#16a34a' : '#94a3b8', background: 'none', border: 'none' }}
                               title={d.is_permanent ? 'Locked — click to unlock' : 'Lock permanently'}

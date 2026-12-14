@@ -207,6 +207,16 @@ export default function ListView({ reservations, loading, actionLoading, onActio
                     <i className="bi bi-arrow-left-right"></i>
                   </button>
                 )}
+                {res.group_id && ['checked_in', 'checked_out'].includes(res.status) && (
+                  <button
+                    className="btn-icon"
+                    title="Group Invoice — one bill for all rooms"
+                    onClick={() => window.open(`/billing/group/${res.group_id}/invoice`, '_blank')}
+                    style={{ color: '#b45309' }}
+                  >
+                    <i className="bi bi-receipt-cutoff"></i>
+                  </button>
+                )}
                 {res.status === 'checked_in' && res.booking_type !== 'hourly' && (
                   <button
                     className="btn-icon"

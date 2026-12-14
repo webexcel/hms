@@ -309,9 +309,28 @@ const checkoutHistory = async (req, res, next) => {
       raw: true,
     });
 
+    // Group bookings: tag each row with its group so one invoice can be opened for all rooms
+    const resIds = [...new Set(rows.map(r => r.reservation_id).filter(Boolean))];
+    const groupOf = new Map();
+    if (resIds.length && req.db.Reservation) {
+      const resv = await req.db.Reservation.findAll({ where: { id: resIds }, attributes: ['id', 'group_id'], raw: true });
+      resv.forEach(r => { if (r.group_id) groupOf.set(r.id, r.group_id); });
+    }
+    const groupIds = [...new Set(groupOf.values())];
+    const groupSize = new Map();
+    if (groupIds.length) {
+      const members = await req.db.Reservation.findAll({
+        where: { group_id: groupIds, status: { [Op.notIn]: ['cancelled', 'no_show'] } },
+        attributes: ['group_id'], raw: true,
+      });
+      members.forEach(m => groupSize.set(m.group_id, (groupSize.get(m.group_id) || 0) + 1));
+    }
+
     const data = rows.map(r => ({
       id: r.id,
       ...r,
+      group_id: groupOf.get(r.reservation_id) || null,
+      group_rooms: groupSize.get(groupOf.get(r.reservation_id)) || 0,
       subtotal: parseFloat(r.subtotal) || 0,
       cgst: parseFloat(r.cgst) || 0,
       sgst: parseFloat(r.sgst) || 0,

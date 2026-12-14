@@ -851,10 +851,11 @@ const getInvoice = async (req, res, next) => {
       balance_due: parseFloat(billing.balance_due || 0),
       payment_status: billing.payment_status,
       payments: (billing.payments || []).map((p) => ({
-        amount: parseFloat(p.amount),
-        method: p.payment_method,
-        reference: p.reference_number,
-        date: p.payment_date || p.created_at,
+        amount: (p.payment_type === 'refund' ? -1 : 1) * parseFloat(p.amount),
+        type: p.payment_type,
+        method: p.payment_type === 'refund' ? `${p.payment_method} (refund)` : p.payment_method,
+        reference: p.transaction_ref || null,
+        date: p.payment_date || p.created_at || p.createdAt,
       })),
     };
 
@@ -891,9 +892,9 @@ const getGroupInvoice = async (req, res, next) => {
     const { Reservation, Room, Guest, Billing, BillingItem, Payment } = req.db;
     const { groupId } = req.params;
 
-    // Find all reservations in this group
+    // Find all reservations in this group (cancelled / no-show rooms are not billed)
     const reservations = await Reservation.findAll({
-      where: { group_id: groupId },
+      where: { group_id: groupId, status: { [Op.notIn]: ['cancelled', 'no_show'] } },
       include: [
         { model: Room, as: 'room' },
         { model: Guest, as: 'guest' },
@@ -913,12 +914,16 @@ const getGroupInvoice = async (req, res, next) => {
     const guest = primary.guest;
     const { HOTEL_INFO } = require('../config/constants');
 
-    // Aggregate all billing items across all rooms
+    // Aggregate every room's bill. Each room's discount is spread over its own lines before GST
+    // (as recalculateBillingTotals does), and totals are the room bills' own rounded totals.
+    const r2 = (n) => Math.round(n * 100) / 100;
     const allInvoiceItems = [];
     const taxBreakup = {};
     let totalSubtotal = 0;
+    let totalDiscount = 0;
     let totalCgst = 0;
     let totalSgst = 0;
+    let grandTotal = 0;
     let totalPaid = 0;
 
     reservations.forEach(resv => {
@@ -926,17 +931,21 @@ const getGroupInvoice = async (req, res, next) => {
       if (!billing) return;
 
       const roomNum = resv.room ? resv.room.room_number : '?';
-      const roomType = resv.room ? resv.room.room_type : '';
+      const items = billing.items || [];
+      const listSub = items.reduce((s, it) => s + (parseFloat(it.amount) || 0), 0);
+      const disc = Math.min(parseFloat(billing.discount_amount || 0), listSub);
+      const ratio = listSub > 0 ? Math.max(0, listSub - disc) / listSub : 1;
 
-      (billing.items || []).forEach(item => {
+      items.forEach(item => {
         const amount = parseFloat(item.amount || 0);
-        const gstRate = item.gst_rate || getGstRateByItemType(item.item_type, amount);
-        const gstResult = calculateGst(amount, gstRate);
+        const taxable = r2(amount * ratio);
+        const gstRate = item.gst_rate != null ? item.gst_rate : getGstRateByItemType(item.item_type, amount);
+        const gstResult = calculateGst(taxable, gstRate);
 
         if (!taxBreakup[gstRate]) {
           taxBreakup[gstRate] = { rate: gstRate, taxable_amount: 0, cgst: 0, sgst: 0, total_tax: 0 };
         }
-        taxBreakup[gstRate].taxable_amount += amount;
+        taxBreakup[gstRate].taxable_amount += taxable;
         taxBreakup[gstRate].cgst += gstResult.cgst;
         taxBreakup[gstRate].sgst += gstResult.sgst;
         taxBreakup[gstRate].total_tax += gstResult.totalGst;
@@ -948,38 +957,50 @@ const getGroupInvoice = async (req, res, next) => {
           quantity: item.quantity,
           rate: amount / (item.quantity || 1),
           amount,
+          discount: r2(amount - taxable),
+          taxable,
           gst_rate: gstRate,
           cgst: gstResult.cgst,
           sgst: gstResult.sgst,
           total_gst: gstResult.totalGst,
-          total: amount + gstResult.totalGst,
+          total: taxable + gstResult.totalGst,
         });
       });
 
       totalSubtotal += parseFloat(billing.subtotal || 0);
+      totalDiscount += disc;
       totalCgst += parseFloat(billing.cgst_amount || 0);
       totalSgst += parseFloat(billing.sgst_amount || 0);
+      grandTotal += parseFloat(billing.grand_total || 0);
       totalPaid += parseFloat(billing.paid_amount || 0);
     });
 
-    const totalTax = totalCgst + totalSgst;
-    const grandTotal = totalSubtotal + totalTax;
-    const balanceDue = grandTotal - totalPaid;
+    totalSubtotal = r2(totalSubtotal);
+    totalDiscount = r2(totalDiscount);
+    totalCgst = r2(totalCgst);
+    totalSgst = r2(totalSgst);
+    grandTotal = r2(grandTotal);
+    totalPaid = r2(totalPaid);
+    const totalTax = r2(totalCgst + totalSgst);
+    const balanceDue = r2(grandTotal - totalPaid);
 
-    // All payments across all billings
+    // All payments across all billings (refunds shown as negative)
     const allPayments = [];
     reservations.forEach(resv => {
       if (!resv.billing) return;
       (resv.billing.payments || []).forEach(p => {
+        const isRefund = p.payment_type === 'refund';
         allPayments.push({
-          amount: parseFloat(p.amount),
-          method: p.payment_method,
-          reference: p.reference_number,
-          date: p.payment_date || p.created_at,
+          amount: (isRefund ? -1 : 1) * parseFloat(p.amount),
+          type: p.payment_type,
+          method: isRefund ? `${p.payment_method} (refund)` : p.payment_method,
+          reference: p.transaction_ref || null,
+          date: p.payment_date || p.created_at || p.createdAt,
           room: resv.room ? resv.room.room_number : null,
         });
       });
     });
+    allPayments.sort((a, b) => new Date(a.date) - new Date(b.date));
 
     // Room list for reservation section
     const roomList = reservations.map(r => ({
@@ -1021,7 +1042,7 @@ const getGroupInvoice = async (req, res, next) => {
         city: guest.city,
         state: guest.state,
         gstin: guest.gstin || null,
-        company: guest.company || null,
+        company: guest.company_name || guest.company || null,
       } : null,
       reservation: {
         reservation_number: `${primary.reservation_number} (Group: ${reservations.length} rooms)`,
@@ -1034,6 +1055,8 @@ const getGroupInvoice = async (req, res, next) => {
       items: allInvoiceItems,
       tax_breakup: Object.values(taxBreakup).sort((a, b) => a.rate - b.rate),
       subtotal: totalSubtotal,
+      discount: totalDiscount,
+      taxable_value: r2(totalSubtotal - totalDiscount),
       cgst: totalCgst,
       sgst: totalSgst,
       total_gst: totalTax,
@@ -1178,6 +1201,90 @@ const settleGroupPayments = async (req, res, next) => {
   }
 };
 
+// POST /group/:groupId/discount — one discount for the whole group, split across the rooms
+// in proportion to their bills. { discount_type: 'amount'|'percent', discount_value, discount_reason }
+// A value of 0 removes the discounts from every room of the group.
+const applyGroupDiscount = async (req, res, next) => {
+  try {
+    const { Reservation, Billing, BillingItem, Room } = req.db;
+    const { groupId } = req.params;
+    const { discount_type, discount_value, discount_reason } = req.body || {};
+    const isPct = discount_type === 'percent' || discount_type === 'percentage';
+    const val = Number(discount_value) || 0;
+
+    const resvs = await Reservation.findAll({
+      where: { group_id: groupId, status: { [Op.notIn]: ['cancelled', 'no_show'] } },
+      include: [{ model: Room, as: 'room', attributes: ['room_number'] }],
+      order: [['is_group_primary', 'DESC'], ['id', 'ASC']],
+    });
+    const rooms = [];
+    for (const r of resvs) {
+      const billing = await Billing.findOne({ where: { reservation_id: r.id } });
+      if (billing) rooms.push({ r, billing, roomNo: r.room?.room_number || '?' });
+    }
+    if (!rooms.length) return res.status(404).json({ message: 'No room bills found for this group' });
+
+    const { logAudit } = require('../utils/auditLogger');
+    const { rebalanceGroup, describeMoves } = require('../utils/groupPayments');
+
+    if (val <= 0) {
+      for (const x of rooms) {
+        await recalculateBillingTotals(x.billing, BillingItem, { discountAmount: 0 });
+        if (String(x.billing.notes || '').includes('Discount')) await x.billing.update({ notes: null });
+      }
+      const rb = await rebalanceGroup(req.db, groupId, { userId: req.user?.id, ip: req.ip }).catch(() => ({ moves: [] }));
+      const total = rooms.reduce((s, x) => s + parseFloat(x.billing.grand_total || 0), 0);
+      if (req.db.AuditLog) logAudit(req.db.AuditLog, { action: 'group_discount_removed', entity_type: 'Group', entity_id: null, user_id: req.user?.id, ip_address: req.ip, new_values: { group_id: groupId } }).catch(() => {});
+      return res.json({ message: `Group discounts removed. Group total ₹${Math.round(total)}` + (rb.moves?.length ? `. Payment adjusted: ${describeMoves(rb.moves)}` : '') });
+    }
+
+    if (!String(discount_reason || '').trim()) return res.status(400).json({ message: 'Give a reason for the discount' });
+
+    // Refresh totals, then split the rupees off in proportion to each room's bill
+    for (const x of rooms) await recalculateBillingTotals(x.billing, BillingItem);
+    const totals = rooms.map(x => Math.max(0, parseFloat(x.billing.grand_total) || 0));
+    const groupTotal = totals.reduce((s, t) => s + t, 0);
+    if (groupTotal <= 0) return res.status(400).json({ message: 'Nothing left on the group bills to discount' });
+    let off = isPct ? Math.round(groupTotal * Math.min(100, val) / 100) : Math.round(val);
+    off = Math.min(off, Math.floor(groupTotal));
+    if (off <= 0) return res.status(400).json({ message: 'Discount amount is too small' });
+
+    const raw = totals.map(t => (off * t) / groupTotal);
+    const shares = raw.map(Math.floor);
+    let left = off - shares.reduce((s, n) => s + n, 0);
+    raw.map((v, i) => [v - Math.floor(v), i]).sort((a, b) => b[0] - a[0]).forEach(([, i]) => {
+      if (left > 0 && shares[i] < Math.floor(totals[i])) { shares[i] += 1; left -= 1; }
+    });
+
+    const label = `Group discount ${isPct ? `${Math.min(100, val)}% ` : ''}Rs ${off}${discount_reason ? ` (${discount_reason})` : ''}`;
+    const parts = [];
+    for (let i = 0; i < rooms.length; i++) {
+      if (shares[i] <= 0) continue;
+      await addInclGstDiscount(rooms[i].billing, BillingItem, { rupees: shares[i], label: `${label} — this room Rs ${shares[i]}` });
+      parts.push({ room: rooms[i].roomNo, amount: shares[i], total: parseFloat(rooms[i].billing.grand_total) });
+    }
+    // A room paid in full may now hold extra money that another room of the group needs
+    const rb = await rebalanceGroup(req.db, groupId, { userId: req.user?.id, ip: req.ip }).catch(() => ({ moves: [] }));
+    const newTotal = rooms.reduce((s, x) => s + parseFloat(x.billing.grand_total || 0), 0);
+
+    if (req.db.AuditLog) {
+      logAudit(req.db.AuditLog, {
+        action: 'group_discount', entity_type: 'Group', entity_id: null, user_id: req.user?.id, ip_address: req.ip,
+        old_values: { group_id: groupId, group_total: groupTotal },
+        new_values: { off, reason: discount_reason, parts, group_total: newTotal },
+      }).catch(() => {});
+    }
+    res.json({
+      message: `Group discount ₹${off}: ${parts.map(p => `Room ${p.room} ₹${p.amount}`).join(', ')}. Group total ₹${Math.round(groupTotal)} → ₹${Math.round(newTotal)}`
+        + (rb.moves?.length ? `. Payment adjusted: ${describeMoves(rb.moves)}` : ''),
+      off, parts, group_total: newTotal,
+    });
+  } catch (error) {
+    if (error.status) return res.status(error.status).json({ message: error.message });
+    next(error);
+  }
+};
+
 // PUT /:id/discount - Apply or update OM Discount on a billing
 const applyDiscount = async (req, res, next) => {
   try {
@@ -1201,7 +1308,37 @@ const applyDiscount = async (req, res, next) => {
       return res.json(updated);
     }
 
+    const isPct = discount_type === 'percent' || discount_type === 'percentage';
+    try {
+      await addInclGstDiscount(billing, BillingItem, {
+        percent: isPct ? discVal : null,
+        rupees: isPct ? null : discVal,
+        reason: discount_reason,
+      });
+    } catch (e) {
+      if (e.status) return res.status(e.status).json({ message: e.message });
+      throw e;
+    }
+    const updated = await Billing.findByPk(billing.id, {
+      include: [{ model: BillingItem, as: 'items' }],
+    });
+    res.json(updated);
+  } catch (error) {
+    next(error);
+  }
+};
+
+/**
+ * OM discount on the OVERALL bill (incl. GST), whole rupees, ADDED to any discount already on it.
+ * Converted to a pre-GST discount so the new grand total lands on the round figure.
+ * Returns the rupees taken off. Throws {status:400} when nothing can be discounted.
+ */
+async function addInclGstDiscount(billing, BillingItem, { percent = null, rupees = null, reason = '', label: labelOverride = null }) {
+  {
     const allItems = await BillingItem.findAll({ where: { billing_id: billing.id } });
+    const discVal = percent != null ? Number(percent) : Number(rupees);
+    const discount_type = percent != null ? 'percent' : 'amount';
+    const discount_reason = reason;
 
     // OM discount on the OVERALL bill (what the guest pays, incl. GST), in whole rupees, ADDED to
     // any discount already on the bill. Refresh totals first so we work from the current amounts.
@@ -1210,7 +1347,7 @@ const applyDiscount = async (req, res, next) => {
     const existingDiscount = parseFloat(billing.discount_amount) || 0;
     const currentTotal = parseFloat(billing.grand_total) || 0; // incl. GST, after existing discount
     if (currentTotal <= 0 || subtotal <= 0) {
-      return res.status(400).json({ message: 'Nothing left on this bill to discount' });
+      throw Object.assign(new Error('Nothing left on this bill to discount'), { status: 400 });
     }
 
     const isPercent = discount_type === 'percent' || discount_type === 'percentage';
@@ -1218,7 +1355,7 @@ const applyDiscount = async (req, res, next) => {
     let offInclGst = isPercent ? Math.round(currentTotal * (Math.min(100, discVal) / 100)) : Math.round(discVal);
     offInclGst = Math.min(offInclGst, Math.floor(currentTotal));
     if (offInclGst <= 0) {
-      return res.status(400).json({ message: 'Discount amount is too small' });
+      throw Object.assign(new Error('Discount amount is too small'), { status: 400 });
     }
 
     // Billing applies discounts before GST (spread across all items), so convert the incl.-GST
@@ -1230,7 +1367,7 @@ const applyDiscount = async (req, res, next) => {
     let discountAmount = Math.round((existingDiscount + addPre) * 100) / 100;
     if (offInclGst >= Math.floor(currentTotal) || discountAmount > subtotal) discountAmount = subtotal;
 
-    const label = `${isPercent ? `${Math.min(100, discVal)}%` : `Rs ${offInclGst}`} off${discount_reason ? ` (${discount_reason})` : ''}`;
+    const label = labelOverride || `${isPercent ? `${Math.min(100, discVal)}%` : `Rs ${offInclGst}`} off${discount_reason ? ` (${discount_reason})` : ''}`;
     const notes = [billing.notes && existingDiscount > 0 ? billing.notes : null, `OM Discount: ${label}`].filter(Boolean).join(' | ').slice(0, 1000);
 
     await recalculateBillingTotals(billing, BillingItem, {
@@ -1238,15 +1375,9 @@ const applyDiscount = async (req, res, next) => {
       discountAmount,
       discountNotes: notes,
     });
-
-    const updated = await Billing.findByPk(billing.id, {
-      include: [{ model: BillingItem, as: 'items' }],
-    });
-    res.json(updated);
-  } catch (error) {
-    next(error);
+    return offInclGst;
   }
-};
+}
 
 // PUT /payments/:paymentId — Update payment method/reference (for correcting mistakes)
 const updatePayment = async (req, res, next) => {
@@ -1403,6 +1534,7 @@ module.exports = {
   getInvoice,
   getGroupInvoice,
   applyDiscount,
+  applyGroupDiscount,
   toggleGst,
   updatePayment,
   deletePayment,
