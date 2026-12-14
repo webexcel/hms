@@ -22,6 +22,7 @@ export default function CashLedgerPage() {
   const [to, setTo] = useState(dayjs().format('YYYY-MM-DD'));
   const [filter, setFilter] = useState('all');
   const [methodFilter, setMethodFilter] = useState('all');
+  const [shiftFilter, setShiftFilter] = useState('all'); // 'all' | 'open' | Format A id
 
   const fetchLedger = async () => {
     try {
@@ -37,7 +38,15 @@ export default function CashLedgerPage() {
 
   useEffect(() => { fetchLedger(); }, [from, to]);
 
+  const SHIFT_NAMES = { shift_1: 'Shift 1', shift_2: 'Shift 2', morning: 'Morning', afternoon: 'Afternoon', night: 'Night' };
+  // Format A reports present in this period, newest first, for the filter
+  const shiftOptions = [...new Map((data?.entries || []).filter(e => e.format_a).map(e => [e.format_a.id, e.format_a])).values()]
+    .sort((a, b) => new Date(b.closed_at) - new Date(a.closed_at));
+  const hasOpen = (data?.entries || []).some(e => !e.format_a);
+
   const visibleEntries = (data?.entries || []).filter(e => {
+    if (shiftFilter === 'open' && e.format_a) return false;
+    if (shiftFilter !== 'all' && shiftFilter !== 'open' && String(e.format_a?.id) !== shiftFilter) return false;
     if (filter === 'in' && e.type !== 'IN') return false;
     if (filter === 'out' && e.type !== 'OUT') return false;
     if (methodFilter !== 'all') {
@@ -74,6 +83,13 @@ export default function CashLedgerPage() {
             <button className={`btn ${methodFilter === 'card' ? 'btn-primary' : 'btn-outline-primary'}`} onClick={() => setMethodFilter('card')}>Card</button>
             <button className={`btn ${methodFilter === 'bank' ? 'btn-info' : 'btn-outline-info'}`} onClick={() => setMethodFilter('bank')}>Bank</button>
           </div>
+          <select className="form-select form-select-sm" style={{ width: 200 }} value={shiftFilter} onChange={e => setShiftFilter(e.target.value)}>
+            <option value="all">All shifts (Format A)</option>
+            {hasOpen && <option value="open">Open shift (not closed yet)</option>}
+            {shiftOptions.map(s => (
+              <option key={s.id} value={String(s.id)}>{s.report_number} · {SHIFT_NAMES[s.shift] || s.shift || ''} · {formatDate(s.shift_date, 'DD MMM')}</option>
+            ))}
+          </select>
           <button className="btn btn-sm btn-outline-dark" onClick={() => window.print()}>
             <i className="bi bi-printer"></i>
           </button>
@@ -118,6 +134,16 @@ export default function CashLedgerPage() {
         </div>
       )}
 
+      {shiftFilter !== 'all' && (
+        <div className="mb-2 px-3 py-2 d-flex flex-wrap gap-3 align-items-center" style={{ background: '#eff6ff', border: '1px solid #bfdbfe', borderRadius: 8, fontSize: 13 }}>
+          <strong>{shiftFilter === 'open' ? 'Open shift (not closed yet)' : (shiftOptions.find(s => String(s.id) === shiftFilter)?.report_number || 'Shift')}</strong>
+          <span>{visibleEntries.length} entries</span>
+          <span style={{ color: '#16a34a' }}>In {formatCurrency(visibleEntries.filter(e => e.type === 'IN').reduce((s, e) => s + e.amount, 0))}</span>
+          <span style={{ color: '#dc2626' }}>Out {formatCurrency(visibleEntries.filter(e => e.type === 'OUT').reduce((s, e) => s + e.amount, 0))}</span>
+          <button className="btn btn-link btn-sm p-0 ms-auto" onClick={() => setShiftFilter('all')}>Show all shifts</button>
+        </div>
+      )}
+
       {/* Ledger Table */}
       <div className="card border-0 shadow-sm" style={{ borderRadius: 12 }}>
         <div className="card-body p-0">
@@ -135,6 +161,7 @@ export default function CashLedgerPage() {
                     <th>Customer / Details</th>
                     <th>Mode</th>
                     <th>Reference</th>
+                    <th>Format A</th>
                     <th className="text-end">In</th>
                     <th className="text-end">Out</th>
                     <th className="text-end" style={{ paddingRight: 20 }}>Balance</th>
@@ -163,6 +190,21 @@ export default function CashLedgerPage() {
                         }}>{e.mode || 'N/A'}</span>
                       </td>
                       <td style={{ fontSize: 11, color: '#64748b' }}>{e.reference}</td>
+                      <td style={{ whiteSpace: 'nowrap' }}>
+                        {e.format_a ? (
+                          <span role="button" onClick={() => setShiftFilter(String(e.format_a.id))}
+                            title={`${e.format_a.inferred ? 'By time — ' : ''}closed ${formatDate(e.format_a.closed_at, 'DD MMM hh:mm A')}. Click to see only this shift.`}
+                            style={{ fontSize: 10, fontWeight: 700, padding: '2px 8px', borderRadius: 4, background: '#eff6ff', color: '#1d4ed8', cursor: 'pointer' }}>
+                            {e.format_a.report_number}
+                            <span style={{ fontWeight: 500, color: '#64748b' }}> · {SHIFT_NAMES[e.format_a.shift] || e.format_a.shift || ''} {formatDate(e.format_a.shift_date, 'DD MMM')}</span>
+                          </span>
+                        ) : (
+                          <span role="button" onClick={() => setShiftFilter('open')} title="Shift not closed yet"
+                            style={{ fontSize: 10, fontWeight: 700, padding: '2px 8px', borderRadius: 4, background: '#fff7ed', color: '#c2410c', cursor: 'pointer' }}>
+                            Open shift
+                          </span>
+                        )}
+                      </td>
                       <td className="text-end" style={{ color: '#16a34a', fontWeight: 600 }}>
                         {e.type === 'IN' ? formatCurrency(e.amount) : ''}
                       </td>

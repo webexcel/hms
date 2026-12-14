@@ -1066,6 +1066,31 @@ const getCashLedger = async (req, res, next) => {
       } catch {}
     }
 
+    // Which Format A each entry belongs to. Saved shifts tag their transactions; for any entry
+    // not tagged (older data), use the first real shift close after it. None = still open shift.
+    const allFa = await ShiftHandover.findAll({
+      where: { report_number: { [Op.regexp]: '^FA-[0-9]+$' } },
+      attributes: ['id', 'report_number', 'shift', 'shift_date', 'created_at'],
+      order: [['created_at', 'ASC']],
+      raw: true,
+    });
+    const faById = new Map(allFa.map(h => [h.id, h]));
+    const realCloses = allFa.filter(h => {
+      const created = h.created_at || h.createdAt;
+      return !h.shift_date || !created || dayjs(h.shift_date).format('YYYY-MM-DD') >= dayjs(created).format('YYYY-MM-DD');
+    });
+    const shiftInfo = (h, inferred) => h && ({
+      id: h.id, report_number: h.report_number, shift: h.shift,
+      shift_date: h.shift_date, closed_at: h.created_at || h.createdAt, inferred: !!inferred,
+    });
+    for (const e of entries) {
+      const tagged = e.shift_handover_id ? faById.get(e.shift_handover_id) : null;
+      if (tagged) { e.format_a = shiftInfo(tagged, false); continue; }
+      const t = new Date(e.time);
+      const close = realCloses.find(h => new Date(h.created_at || h.createdAt) >= t);
+      e.format_a = close ? shiftInfo(close, true) : null; // null = open shift (not closed yet)
+    }
+
     // Sort chronologically and compute running balance
     entries.sort((a, b) => new Date(a.time) - new Date(b.time));
     let runningBalance = 0;
