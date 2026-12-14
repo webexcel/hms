@@ -69,6 +69,8 @@ export default function useFrontDesk() {
 
   const [showRestaurantCharges, setShowRestaurantCharges] = useState(false);
   const [sendInvoice, setSendInvoice] = useState(true);
+  // '' = check out now; otherwise a local 'YYYY-MM-DDTHH:mm' when the guest left earlier
+  const [checkOutAt, setCheckOutAt] = useState('');
 
   // Check-out: Room Transfer
   const [showTransferSection, setShowTransferSection] = useState(false);
@@ -525,6 +527,7 @@ export default function useFrontDesk() {
   const resetCheckOutForm = () => {
     setShowRestaurantCharges(false);
     setSendInvoice(true);
+    setCheckOutAt('');
     setShowTransferSection(false);
     setTransferRoomId('');
     setTransferReason('');
@@ -610,7 +613,9 @@ export default function useFrontDesk() {
     try {
       await put(`/reservations/${checkOutData.id}/check-out`, {
         send_invoice: sendInvoice,
+        ...(checkOutAt ? { check_out_at: new Date(checkOutAt).toISOString() } : {}),
       });
+      setCheckOutAt('');
       toast.success('Check-out completed successfully!');
       setShowCheckOutModal(false);
       fetchData();
@@ -675,7 +680,9 @@ export default function useFrontDesk() {
     try {
       const res = await put(`/reservations/group/${groupId}/check-out`, {
         send_invoice: sendInvoice,
+        ...(checkOutAt ? { check_out_at: new Date(checkOutAt).toISOString() } : {}),
       }, { silent: true });
+      setCheckOutAt('');
       if (res.data?.payment_adjusted) toast.success(`Group payment adjusted: ${res.data.payment_adjusted}`);
       toast.success('All group rooms checked out!');
       setShowCheckOutModal(false);
@@ -806,7 +813,7 @@ export default function useFrontDesk() {
     otherRateReason, setOtherRateReason,
     appliedRate, setAppliedRate,
     showRestaurantCharges, setShowRestaurantCharges,
-    sendInvoice, setSendInvoice,
+    sendInvoice, setSendInvoice, checkOutAt, setCheckOutAt,
     // Check-out: Room Transfer
     showTransferSection, setShowTransferSection,
     transferRoomId, setTransferRoomId,

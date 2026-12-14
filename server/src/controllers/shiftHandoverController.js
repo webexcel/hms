@@ -2,6 +2,7 @@ const { Op } = require('sequelize');
 const dayjs = require('dayjs');
 const { getPagination, getPagingData } = require('../utils/pagination');
 const waNotifier = require('../services/whatsapp/hotelNotifier');
+const { faKey, isRealFaClose, today: todayYmd, yesterday: yesterdayYmd, ymd } = require('../utils/shiftClose');
 
 const list = async (req, res, next) => {
   try {
@@ -77,7 +78,20 @@ const create = async (req, res, next) => {
     // Tag transactions from this shift period — skip for backfilled past-date handovers
     // (their `created_at` is "now" but the handover represents an old day; tagging current
     // payments would corrupt the current shift's reconciliation)
-    const isBackfill = handover.shift_date && dayjs(handover.shift_date).isBefore(dayjs(), 'day');
+    // A night shift closed after midnight under yesterday's date still closes the running shift
+    // (late close), unless a later shift was already saved — then it's a backfill.
+    let isBackfill = false;
+    if (handover.shift_date) {
+      const sd = ymd(handover.shift_date);
+      if (sd < yesterdayYmd()) isBackfill = true;
+      else if (sd < todayYmd()) {
+        const others = await ShiftHandover.findAll({
+          where: { report_number: { [Op.regexp]: '^FA-[0-9]+$' }, id: { [Op.ne]: handover.id } },
+          attributes: ['id', 'shift', 'shift_date', 'created_at'], raw: true,
+        });
+        isBackfill = others.some((g) => faKey(g) > faKey(handover));
+      }
+    }
     try {
       if (isBackfill) throw new Error('skip-tagging-backfill');
       const { RestaurantOrder, HrHandover, GpayTransfer, Payment } = req.db;
@@ -450,11 +464,7 @@ const findLastRealClose = async (ShiftHandover, beforeId = null) => {
     limit: 50,
     raw: true,
   });
-  return recent.find((h) => {
-    const created = h.created_at || h.createdAt;
-    if (!h.shift_date || !created) return true;
-    return dayjs(h.shift_date).format('YYYY-MM-DD') >= dayjs(created).format('YYYY-MM-DD');
-  }) || null;
+  return recent.find((h) => isRealFaClose(h, recent)) || null;
 };
 
 const getFormatA = async (req, res, next) => {
@@ -462,7 +472,7 @@ const getFormatA = async (req, res, next) => {
     const { Room, Guest, Reservation, Payment, Billing, RestaurantOrder, ShiftHandover } = req.db;
     const { date } = req.query;
     const reportDate = date || dayjs().format('YYYY-MM-DD');
-    const dayEnd = dayjs(reportDate).endOf('day').toDate();
+    let dayEnd = dayjs(reportDate).endOf('day').toDate();
 
     // Find last saved shift — use its timestamp as the start for this shift's data
     const lastHandover = await ShiftHandover.findOne({
@@ -475,7 +485,19 @@ const getFormatA = async (req, res, next) => {
     //    that close was yesterday — so late-night money received after closing isn't lost.
     //  • Backfill (past date): that calendar day (or from a close made on that day).
     const todayStart = dayjs(reportDate).startOf('day').toDate();
-    const isCurrentShift = !dayjs(reportDate).isBefore(dayjs(), 'day');
+    // Yesterday is still the running shift while its Shift 2 isn't closed and nothing later has
+    // been closed: the night shift being closed after midnight
+    let isCurrentShift = !dayjs(reportDate).isBefore(dayjs(), 'day');
+    if (!isCurrentShift && reportDate === yesterdayYmd()) {
+      const later = await ShiftHandover.count({
+        where: {
+          report_number: { [Op.regexp]: '^FA-[0-9]+$' },
+          [Op.or]: [{ shift_date: { [Op.gt]: reportDate } }, { shift_date: reportDate, shift: { [Op.in]: ['shift_2', 'night'] } }],
+        },
+      });
+      isCurrentShift = later === 0;
+    }
+    if (isCurrentShift) dayEnd = dayjs().endOf('day').toDate();
     let dayStart = todayStart;
     if (isCurrentShift) {
       const lastClose = await findLastRealClose(ShiftHandover);
@@ -845,6 +867,7 @@ const getFormatA = async (req, res, next) => {
       generated_at: dayjs().format('YYYY-MM-DD HH:mm:ss'),
       generated_by: req.user?.username || 'System',
       previous_closing_balance: previousClosingBalance,
+      is_current_shift: isCurrentShift,
       last_report_number: lastHandover?.report_number || null,
       period_start: dayjs(dayStart).format('YYYY-MM-DD HH:mm:ss'),
       period_end: dayjs(dayEnd).format('YYYY-MM-DD HH:mm:ss'),
@@ -1075,10 +1098,7 @@ const getCashLedger = async (req, res, next) => {
       raw: true,
     });
     const faById = new Map(allFa.map(h => [h.id, h]));
-    const realCloses = allFa.filter(h => {
-      const created = h.created_at || h.createdAt;
-      return !h.shift_date || !created || dayjs(h.shift_date).format('YYYY-MM-DD') >= dayjs(created).format('YYYY-MM-DD');
-    });
+    const realCloses = allFa.filter(h => isRealFaClose(h, allFa));
     const shiftInfo = (h, inferred) => h && ({
       id: h.id, report_number: h.report_number, shift: h.shift,
       shift_date: h.shift_date, closed_at: h.created_at || h.createdAt, inferred: !!inferred,

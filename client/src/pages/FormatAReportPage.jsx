@@ -73,7 +73,8 @@ export default function FormatAReportPage() {
   }, [report]);
 
   const currentShiftSaved = report?.shifts_saved_today?.find(r => r.shift === shift);
-  const isBackfill = dayjs(date).isBefore(dayjs(), 'day');
+  // Server decides: yesterday's night shift being closed after midnight is still the running shift
+  const isBackfill = report?.is_current_shift != null ? !report.is_current_shift : dayjs(date).isBefore(dayjs(), 'day');
 
   // Auto-populate from DB
   useEffect(() => {

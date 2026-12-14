@@ -253,7 +253,7 @@ export default function FormatBReportPage() {
       </div>
 
       {report?.period_start && (() => {
-        const backfill = dayjs(date).isBefore(dayjs(), 'day');
+        const backfill = report.is_current_report != null ? !report.is_current_report : dayjs(date).isBefore(dayjs(), 'day');
         return (
           <div className="d-print-none mb-3" style={{ background: '#eff6ff', border: '1px solid #bfdbfe', borderRadius: 8, padding: '8px 12px', fontSize: 12, color: '#1e40af' }}>
             <i className="bi bi-clock-history me-1"></i>

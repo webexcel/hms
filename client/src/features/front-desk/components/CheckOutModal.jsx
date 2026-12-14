@@ -16,7 +16,7 @@ export default function CheckOutModal({
   transferRoomId, setTransferRoomId, transferReason, setTransferReason,
   transferAdjustRate, setTransferAdjustRate, transferLoading,
   availableTransferRooms, selectedTransferRoom, handleRoomTransfer,
-  sendInvoice, setSendInvoice,
+  sendInvoice, setSendInvoice, checkOutAt, setCheckOutAt,
   handleCheckOut, handleGroupCheckOut, handleConvertToNightly,
   navigate, fetchData, setCheckOutData,
   showRestaurantCharges, setShowRestaurantCharges,
@@ -670,6 +670,34 @@ export default function CheckOutModal({
                 <label className="form-check-label" htmlFor="sendInvoice">Send invoice via email</label>
               </div>
             </div>
+
+            {/* Backdated check-out: the guest left earlier but it wasn't entered then */}
+            {setCheckOutAt && (() => {
+              const toLocal = (d) => { const x = new Date(d); x.setMinutes(x.getMinutes() - x.getTimezoneOffset()); return x.toISOString().slice(0, 16); };
+              const nowLocal = toLocal(new Date());
+              const weekAgo = toLocal(Date.now() - 7 * 864e5);
+              const inAt = checkOutData?.actual_check_in ? toLocal(checkOutData.actual_check_in) : '';
+              const minAt = inAt && inAt > weekAgo ? inAt : weekAgo;
+              return (
+                <div className="col-12">
+                  <div className="form-check">
+                    <input className="form-check-input" type="checkbox" id="backdateCheckout" checked={!!checkOutAt}
+                      onChange={e => setCheckOutAt(e.target.checked ? nowLocal : '')} />
+                    <label className="form-check-label" htmlFor="backdateCheckout">Guest left earlier (backdate check-out)</label>
+                  </div>
+                  {!!checkOutAt && (
+                    <div className="d-flex align-items-center gap-2 mt-2 flex-wrap" style={{ background: '#fff7ed', border: '1px solid #fed7aa', borderRadius: 8, padding: '8px 12px' }}>
+                      <label htmlFor="checkOutAt" style={{ fontSize: 13, fontWeight: 600, color: '#9a3412' }}>Checked out at</label>
+                      <input id="checkOutAt" type="datetime-local" className="form-control form-control-sm" style={{ width: 210 }}
+                        value={checkOutAt} min={minAt} max={nowLocal} onChange={e => setCheckOutAt(e.target.value)} />
+                      <small style={{ color: '#9a3412', fontSize: 11 }}>
+                        Shown in Checkout History and reports with this time. Up to 7 days back, not before check-in.
+                      </small>
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
 
             {/* Add Extra Bed Charge (hidden for short stay / hourly bookings) */}
             {coBilling?.id && selectedRoom?.extra_bed_charge > 0 && checkOutData?.booking_type !== 'hourly' && (() => {

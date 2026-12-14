@@ -969,6 +969,32 @@ const checkIn = async (req, res, next) => {
   }
 };
 
+// Check-out time: now, or an earlier time when the guest left before it was entered (backdated).
+// Must not be in the future, before any check-in, or more than 7 days back. Throws {status:400}.
+const resolveCheckOutTime = (checkOutAt, reservations) => {
+  const now = dayjs();
+  if (!checkOutAt) return { at: now.toDate(), backdated: false };
+  const at = dayjs(checkOutAt);
+  if (!at.isValid()) throw Object.assign(new Error('Invalid check-out time'), { status: 400 });
+  if (at.isAfter(now.add(1, 'minute'))) throw Object.assign(new Error('Check-out time cannot be in the future'), { status: 400 });
+  if (at.isBefore(now.subtract(7, 'day'))) throw Object.assign(new Error('Check-out can be backdated by at most 7 days'), { status: 400 });
+  for (const r of reservations) {
+    if (r.actual_check_in && at.isBefore(dayjs(r.actual_check_in))) {
+      throw Object.assign(new Error(`Check-out time is before the check-in of Room ${r.room?.room_number || ''} (${dayjs(r.actual_check_in).format('DD/MM/YYYY hh:mm A')})`), { status: 400 });
+    }
+  }
+  return { at: at.toDate(), backdated: now.diff(at, 'minute') >= 5 };
+};
+
+const logBackdatedCheckOut = (req, reservation, at) => {
+  if (!req.db.AuditLog) return;
+  logAudit(req.db.AuditLog, {
+    action: 'backdated_check_out', entity_type: 'Reservation', entity_id: reservation.id,
+    user_id: req.user?.id, ip_address: req.ip,
+    new_values: { actual_check_out: at, entered_at: new Date(), room: reservation.room?.room_number },
+  }).catch(() => {});
+};
+
 // PUT /:id/check-out - Check out a guest
 const checkOut = async (req, res, next) => {
   try {
@@ -985,6 +1011,10 @@ const checkOut = async (req, res, next) => {
       return res.status(400).json({ message: 'Reservation is not currently checked in' });
     }
 
+    let outTime;
+    try { outTime = resolveCheckOutTime(req.body.check_out_at, [reservation]); }
+    catch (e) { return res.status(e.status || 400).json({ message: e.message }); }
+
     // Finalize billing
     const billing = await Billing.findOne({ where: { reservation_id: reservation.id } });
     if (billing) {
@@ -992,7 +1022,7 @@ const checkOut = async (req, res, next) => {
       if (reservation.booking_type === 'hourly' && reservation.actual_check_in) {
         const hourlyRate = parseFloat(reservation.hourly_rate) || 0;
         const bookedHours = reservation.expected_hours || 3;
-        const actualHours = Math.ceil(dayjs().diff(dayjs(reservation.actual_check_in), 'hour', true));
+        const actualHours = Math.ceil(dayjs(outTime.at).diff(dayjs(reservation.actual_check_in), 'hour', true));
         if (actualHours > bookedHours) {
           const overstayHours = actualHours - bookedHours;
           const overstayCharge = overstayHours * hourlyRate;
@@ -1017,8 +1047,9 @@ const checkOut = async (req, res, next) => {
 
     await reservation.update({
       status: 'checked_out',
-      actual_check_out: dayjs().toDate(),
+      actual_check_out: outTime.at,
     });
+    if (outTime.backdated) logBackdatedCheckOut(req, reservation, outTime.at);
 
     // Only change room status if no other active reservation exists on this room
     const otherActive = await Reservation.count({
@@ -1900,6 +1931,10 @@ const groupCheckOut = async (req, res, next) => {
       return res.status(400).json({ message: 'No checked-in reservations in this group' });
     }
 
+    let outTime;
+    try { outTime = resolveCheckOutTime(req.body.check_out_at, reservations); }
+    catch (e) { return res.status(e.status || 400).json({ message: e.message }); }
+
     // Final bills, then move the group's payment to where it's owed, then every room must be settled
     for (const reservation of reservations) {
       const billing = await Billing.findOne({ where: { reservation_id: reservation.id } });
@@ -1936,8 +1971,9 @@ const groupCheckOut = async (req, res, next) => {
 
         await reservation.update({
           status: 'checked_out',
-          actual_check_out: dayjs().toDate(),
+          actual_check_out: outTime.at,
         }, { transaction: t });
+        if (outTime.backdated) logBackdatedCheckOut(req, reservation, outTime.at);
 
         // Only change room status if no other active reservation exists on this room
         const otherActive = await Reservation.count({

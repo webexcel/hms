@@ -1,5 +1,6 @@
 const { Op } = require('sequelize');
 const dayjs = require('dayjs');
+const { isRealFbClose, fbPeriodStartAfter, yesterday } = require('../utils/shiftClose');
 
 // GET /format-b — Today's Format B report (auto-fetched)
 const getFormatB = async (req, res, next) => {
@@ -39,11 +40,20 @@ const getFormatB = async (req, res, next) => {
     const lastReportTime = lastReport?.created_at || lastReport?.createdAt;
 
     const todayStart = dayjs(reportDate).startOf('day').toDate();
-    const dayEnd = dayjs(reportDate).endOf('day').toDate();
+    let dayEnd = dayjs(reportDate).endOf('day').toDate();
     // Current report (today / future): everything since the last real HR close — even if that close
     // was yesterday — so cash given to HR after closing (or entered under yesterday's FO shift) isn't lost.
     // Backfill (past date): that calendar day only, as before.
-    const isCurrentReport = !dayjs(reportDate).isBefore(dayjs(), 'day');
+    // Yesterday is still the running day while it hasn't been closed and nothing later has:
+    // the HR day being closed after midnight
+    let isCurrentReport = !dayjs(reportDate).isBefore(dayjs(), 'day');
+    if (!isCurrentReport && reportDate === yesterday()) {
+      const later = await ExpenseReport.count({
+        where: { report_number: { [Op.regexp]: '^FB-[0-9]+$' }, report_date: { [Op.gte]: reportDate } },
+      });
+      isCurrentReport = later === 0;
+    }
+    if (isCurrentReport) dayEnd = dayjs().endOf('day').toDate();
     let dayStart = todayStart;
     if (isCurrentReport) {
       const recent = await ExpenseReport.findAll({
@@ -52,14 +62,10 @@ const getFormatB = async (req, res, next) => {
         limit: 50,
         raw: true,
       });
-      // Skip backfilled reports (saved later for a past date) — they don't end the current period
-      const lastClose = recent.find((r) => {
-        const created = r.created_at || r.createdAt;
-        if (!r.report_date || !created) return true;
-        return dayjs(r.report_date).format('YYYY-MM-DD') >= dayjs(created).format('YYYY-MM-DD');
-      });
-      const lastCloseTime = lastClose && (lastClose.created_at || lastClose.createdAt);
-      if (lastCloseTime) dayStart = new Date(lastCloseTime);
+      // Skip backfilled reports (saved later for a past date) — they don't end the current period.
+      // A late close (yesterday's report saved after midnight) does, from the following midnight.
+      const lastClose = recent.find((r) => isRealFbClose(r, recent));
+      if (lastClose && (lastClose.created_at || lastClose.createdAt)) dayStart = fbPeriodStartAfter(lastClose);
     } else if (lastReport && lastReportTime) {
       const t = new Date(lastReportTime);
       if (dayjs(t).format('YYYY-MM-DD') === reportDate) dayStart = t;
@@ -137,6 +143,7 @@ const getFormatB = async (req, res, next) => {
       period_start: dayjs(dayStart).format('YYYY-MM-DD HH:mm:ss'),
       period_end: dayjs(dayEnd).format('YYYY-MM-DD HH:mm:ss'),
       previous_closing_balance: previousClosingBalance,
+      is_current_report: isCurrentReport,
       cash_from_fo: cashFromFo,
       gpay_transfers: gpayTransfers,
       total_gpay: totalGpay,
