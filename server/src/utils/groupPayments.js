@@ -104,10 +104,14 @@ function describeMoves(moves) {
 
 /** Same rule as the client's getOtaPayer: OTA collected from the guest and pays the hotel later. */
 const OTA_SOURCES = ['agoda', 'mmt', 'makemytrip', 'goibibo', 'booking_com', 'bookingcom', 'expedia', 'airbnb', 'hotelmania', 'ota_other', 'ota'];
-function owedByOta(source, otaPayment) {
-  if (!source || otaPayment === 'pay_at_hotel') return false;
+function isOtaSource(source) {
+  if (!source) return false;
   const key = String(source).trim().toLowerCase().replace(/[\s.-]+/g, '_');
   return OTA_SOURCES.includes(key) || OTA_SOURCES.includes(key.replace(/_/g, ''));
+}
+function owedByOta(source, otaPayment) {
+  if (otaPayment === 'pay_at_hotel') return false;
+  return isOtaSource(source);
 }
 
 const METHODS = ['cash', 'card', 'upi', 'bank_transfer'];
@@ -174,4 +178,4 @@ async function settleGroup(db, groupId, { action, amount, method, ref, userId = 
   return { action, amount: amt, parts, moves: spread.moves, rooms: after.rooms };
 }
 
-module.exports = { rebalanceGroup, describeMoves, owedByOta, settleGroup };
+module.exports = { rebalanceGroup, describeMoves, owedByOta, isOtaSource, settleGroup };

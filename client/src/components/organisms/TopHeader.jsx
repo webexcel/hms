@@ -9,6 +9,7 @@ const PAGE_TITLES = {
   '/front-desk': 'Front Desk',
   '/reservations': 'Reservations',
   '/banquet': 'Banquet Hall',
+  '/ota-bookings': 'OTA Bookings & Payouts',
   '/guests': 'Guests',
   '/billing': 'Billing',
   '/restaurant': 'Restaurant',

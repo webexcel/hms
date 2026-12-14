@@ -55,7 +55,7 @@ export const NAV_SECTIONS = [
     title: 'Channel Manager',
     items: [
       { label: 'Channels', path: '/channel-manager', icon: 'bi-diagram-3', roles: ['admin', 'manager'] },
-      { label: 'OTA Bookings', path: '/ota-bookings', icon: 'bi-globe', roles: ['admin', 'manager', 'front_desk'] },
+      { label: 'OTA Bookings & Payouts', path: '/ota-bookings', icon: 'bi-globe', roles: ['admin', 'manager', 'front_desk'] },
       { label: 'Reconciliation', path: '/reconciliation', icon: 'bi-clipboard-data', roles: ['admin', 'manager'] },
     ],
   },

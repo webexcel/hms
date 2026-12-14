@@ -13,7 +13,7 @@ export function useApi() {
       const response = await api(config);
       return response;
     } catch (error) {
-      const message = error.response?.data?.error || error.message || 'Something went wrong';
+      const message = error.response?.data?.message || error.response?.data?.error || error.message || 'Something went wrong';
       if (!options.silent) toast.error(message);
       throw error;
     } finally {

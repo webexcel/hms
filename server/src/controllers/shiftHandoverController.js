@@ -618,6 +618,7 @@ const getFormatA = async (req, res, next) => {
     const payments = await Payment.findAll({
       where: {
         ...paymentWindow,
+        payment_method: { [Op.ne]: 'ota_collected' }, // OTA commission / payouts never pass through the front desk
       },
       include: [
         {
@@ -765,6 +766,7 @@ const getFormatA = async (req, res, next) => {
         [Op.and]: [
           paymentWindow,
           { payment_type: { [Op.ne]: 'refund' } },
+          { payment_method: { [Op.ne]: 'ota_collected' } },
           { [Op.or]: [
             { notes: null },
             { notes: { [Op.notLike]: '%advance%' } },
@@ -783,6 +785,7 @@ const getFormatA = async (req, res, next) => {
       where: {
         ...paymentWindow,
         payment_type: 'refund',
+        payment_method: { [Op.ne]: 'ota_collected' },
       },
       raw: true,
     });
@@ -834,6 +837,7 @@ const getFormatA = async (req, res, next) => {
       where: {
         ...paymentWindow,
         payment_type: { [Op.ne]: 'refund' },
+        payment_method: { [Op.ne]: 'ota_collected' },
       },
       raw: true,
     });
@@ -952,6 +956,7 @@ const getCashLedger = async (req, res, next) => {
     const cashPayments = await Payment.findAll({
       where: {
         created_at: { [Op.between]: [fromDate, toDate] },
+        payment_method: { [Op.ne]: 'ota_collected' }, // OTA commission / payouts never pass through the front desk
       },
       include: [{
         model: Billing, as: 'billing',
