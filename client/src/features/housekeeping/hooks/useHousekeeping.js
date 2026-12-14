@@ -29,9 +29,11 @@ const useHousekeeping = () => {
   const fetchData = useCallback(async (silent = false) => {
     if (!silent) setLoading(true);
     try {
-      const [dashboardRes, tasksRes, roomsRes, staffRes, maintenanceRes] = await Promise.all([
+      const [dashboardRes, tasksRes, activeTasksRes, roomsRes, staffRes, maintenanceRes] = await Promise.all([
         api.get('/housekeeping/dashboard'),
-        api.get('/housekeeping/tasks'),
+        api.get('/housekeeping/tasks?limit=50'),
+        // All open tasks, however old — the checkout cleaning task of every dirty room
+        api.get('/housekeeping/tasks?active=1&limit=500').catch(() => ({ data: [] })),
         api.get('/rooms?limit=200'),
         api.get('/staff').catch(() => ({ data: [] })),
         api.get('/housekeeping/maintenance')
@@ -45,7 +47,10 @@ const useHousekeeping = () => {
         maintenanceRequests: dashboard.maintenance_requests || 0
       });
 
-      setTasks(tasksRes.data?.data || tasksRes.data || []);
+      const recent = tasksRes.data?.data || tasksRes.data || [];
+      const open = activeTasksRes.data?.data || activeTasksRes.data || [];
+      const seen = new Set(recent.map(t => t.id));
+      setTasks([...recent, ...open.filter(t => !seen.has(t.id))]);
       setRooms(roomsRes.data?.data || roomsRes.data || []);
       setStaff(staffRes.data?.data || staffRes.data || []);
       setMaintenanceRequests(maintenanceRes.data?.data || maintenanceRes.data || []);
@@ -83,18 +88,13 @@ const useHousekeeping = () => {
 
   const handleAssignTask = useCallback(async (e) => {
     e.preventDefault();
-    const existingTask = tasks.find(t => t.room_id === parseInt(taskForm.room_id) && t.status !== 'completed' && t.status !== 'verified');
-    if (existingTask) {
-      toast.error(`Room already has an active ${existingTask.task_type} task (${existingTask.status})`);
-      return;
-    }
     try {
-      await api.post('/housekeeping/tasks', taskForm);
-      toast.success('Task assigned successfully');
+      const res = await api.post('/housekeeping/tasks', taskForm, { silent: true });
+      toast.success(res.data?.existing ? 'Room already had a task — assigned it' : 'Task assigned successfully');
       closeTaskModal();
       fetchData();
     } catch (error) {
-      toast.error('Failed to assign task');
+      toast.error(error?.response?.data?.message || 'Failed to assign task');
     }
   }, [api, taskForm, tasks, closeTaskModal, fetchData]);
 
@@ -104,7 +104,7 @@ const useHousekeeping = () => {
       toast.success(`Task ${status === 'in_progress' ? 'started' : status}`);
       fetchData();
     } catch (error) {
-      toast.error('Failed to update task status');
+      toast.error(error?.response?.data?.message || 'Failed to update task status');
     }
   }, [api, fetchData]);
 

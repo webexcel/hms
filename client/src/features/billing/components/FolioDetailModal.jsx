@@ -675,7 +675,8 @@ function ChargesBreakdown({ billingItems, newItem, setNewItem, handleAddItem, se
             <input
               type="number"
               className="form-control"
-              placeholder="Amount"
+              placeholder="Rate (each)"
+              title="Price of ONE unit; the line total is Qty × Rate"
               value={newItem.amount}
               onChange={(e) => setNewItem((p) => ({ ...p, amount: e.target.value }))}
               style={{ borderRadius: '10px', border: '1px solid #e2e8f0' }}
@@ -687,6 +688,12 @@ function ChargesBreakdown({ billingItems, newItem, setNewItem, handleAddItem, se
             </button>
           </div>
         </div>
+        {parseFloat(newItem.amount) > 0 && (
+          <div style={{ fontSize: 12, marginTop: 6, color: (parseInt(newItem.quantity) || 1) > 1 ? '#b45309' : '#64748b' }}>
+            Line total: {parseInt(newItem.quantity) || 1} × {formatCurrency(parseFloat(newItem.amount))} = <strong>{formatCurrency((parseInt(newItem.quantity) || 1) * parseFloat(newItem.amount))}</strong> + GST
+            {(parseInt(newItem.quantity) || 1) > 1 && ' — enter the price of ONE item, not the total'}
+          </div>
+        )}
       </div>
     </div>
   );

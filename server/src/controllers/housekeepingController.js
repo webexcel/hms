@@ -3,11 +3,13 @@ const { Op } = require('sequelize');
 const listTasks = async (req, res, next) => {
   try {
     const { HousekeepingTask, Room, Staff } = req.db;
-    const { status, priority, room_id, page = 1, limit = 20 } = req.query;
+    const { status, priority, room_id, active, page = 1, limit = 20 } = req.query;
     const offset = (page - 1) * limit;
     const where = {};
 
     if (status) where.status = status;
+    // active=1: every task still open (pending / in progress / awaiting verification), however old
+    else if (active === '1' || active === 'true') where.status = { [Op.notIn]: ['completed', 'verified'] };
     if (priority) where.priority = priority;
     if (room_id) where.room_id = room_id;
 
@@ -49,7 +51,17 @@ const createTask = async (req, res, next) => {
         }
       });
       if (existing) {
-        return res.status(400).json({ success: false, message: `Room already has an active ${existing.task_type} task` });
+        // The room already has an open task (e.g. the automatic checkout cleaning): assign that one
+        // to the chosen staff instead of refusing
+        const changes = {};
+        if (req.body.assigned_to) changes.assigned_to = req.body.assigned_to;
+        if (req.body.priority) changes.priority = req.body.priority;
+        if (req.body.notes) changes.notes = existing.notes ? `${existing.notes} | ${req.body.notes}` : req.body.notes;
+        if (Object.keys(changes).length) await existing.update(changes);
+        const current = await HousekeepingTask.findByPk(existing.id, {
+          include: [{ model: Room, as: 'room' }, { model: Staff, as: 'assignedStaff' }],
+        });
+        return res.json({ success: true, data: current, existing: true, message: `Room already had a ${existing.task_type} task (${existing.status}) — updated it` });
       }
 
       // Prevent cleaning task for already clean rooms

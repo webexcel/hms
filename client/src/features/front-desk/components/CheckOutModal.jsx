@@ -412,7 +412,14 @@ export default function CheckOutModal({
                     if (roomLines.length > 1) {
                       return roomLines.map(i => (
                         <tr key={`rc-${i.id}`}>
-                          <td>{i.description}</td>
+                          <td>
+                            {i.description}
+                            {(parseInt(i.quantity) || 1) > 1 && (
+                              <span style={{ color: '#64748b', fontSize: 12, marginLeft: 6 }}>
+                                ({parseInt(i.quantity)} × {formatCurrency(parseFloat(i.unit_price) || (parseFloat(i.amount) || 0) / parseInt(i.quantity))})
+                              </span>
+                            )}
+                          </td>
                           <td className="text-end">{formatCurrency(parseFloat(i.amount) || 0)}</td>
                         </tr>
                       ));
