@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 import { Modal } from 'react-bootstrap';
 import { formatDate, formatCurrency, capitalize } from '../../../utils/formatters';
-import { gstInclusiveRate } from '../hooks/useFrontDesk';
+import { gstInclusiveRate, gstExclusiveRate } from '../hooks/useFrontDesk';
 import { useApi } from '../../../hooks/useApi';
 import toast from 'react-hot-toast';
 import { getOtaPayer, getOtaName } from '../../../utils/otaPayer';
@@ -143,6 +143,10 @@ export default function CheckOutModal({
   // Change occupancy (Single / Double / Triple)
   const [showOccupancy, setShowOccupancy] = useState(false);
   useEffect(() => { setShowOccupancy(false); }, [checkOutData?.id, showCheckOutModal]);
+
+  // Extra bed price per night incl. GST as typed by staff; null = use the room's configured charge
+  const [extraBedPrice, setExtraBedPrice] = useState(null);
+  useEffect(() => { setExtraBedPrice(null); }, [checkOutData?.id, showCheckOutModal]);
 
   const adjustGroupPayment = async () => {
     try {
@@ -711,6 +715,9 @@ export default function CheckOutModal({
               const extraBedsAdded = (coBilling.items || []).filter(i => i.item_type === 'service' && (i.description || '').toLowerCase().includes('extra bed')).length;
               const maxExtraBeds = selectedRoom.max_extra_beds || 1;
               const limitReached = extraBedsAdded >= maxExtraBeds;
+              const defaultPrice = gstInclusiveRate(selectedRoom.extra_bed_charge);
+              const bedPrice = extraBedPrice !== null ? (parseFloat(extraBedPrice) || 0) : defaultPrice;
+              const bedNights = checkOutData?.nights || 1;
               return (
               <div className="col-12">
                 <div style={{ background: limitReached ? '#f3f4f6' : '#fef3c7', border: `1px solid ${limitReached ? '#d1d5db' : '#fde68a'}`, borderRadius: 10, padding: '12px 16px', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
@@ -719,23 +726,32 @@ export default function CheckOutModal({
                     <div>
                       <div style={{ fontSize: 13, fontWeight: 700, color: limitReached ? '#6b7280' : '#92400e' }}>Extra Bed ({extraBedsAdded}/{maxExtraBeds})</div>
                       <div style={{ fontSize: 11, color: limitReached ? '#9ca3af' : '#b45309' }}>
-                        {limitReached ? 'Maximum extra beds reached' : `${formatCurrency(parseFloat(selectedRoom.extra_bed_charge))}/night + GST`}
+                        {limitReached ? 'Maximum extra beds reached' : (
+                          <span style={{ display: 'flex', alignItems: 'center', gap: 4, flexWrap: 'wrap' }}>
+                            ₹
+                            <input type="number" min="0" aria-label="Extra bed price per night including GST"
+                              value={extraBedPrice ?? defaultPrice}
+                              onChange={e => setExtraBedPrice(e.target.value)}
+                              onBlur={() => { if (extraBedPrice === '') setExtraBedPrice(null); }}
+                              title="Enter the extra bed price per night incl. 5% GST"
+                              style={{ width: 80, padding: '2px 6px', fontSize: 13, fontWeight: 700, border: '1px solid #fcd34d', borderRadius: 6, textAlign: 'right' }} />
+                            /night (incl. GST) × {bedNights} night{bedNights > 1 ? 's' : ''} = <strong>{formatCurrency(bedPrice * bedNights)}</strong>
+                          </span>
+                        )}
                       </div>
                     </div>
                   </div>
-                  <button type="button" className="btn btn-sm" disabled={limitReached}
+                  <button type="button" className="btn btn-sm" disabled={limitReached || !(bedPrice > 0)}
                     style={{ background: limitReached ? '#d1d5db' : '#f59e0b', color: '#fff', fontWeight: 700, borderRadius: 8, fontSize: 12, cursor: limitReached ? 'not-allowed' : 'pointer' }}
                     onClick={async () => {
                       try {
-                        const nights = checkOutData?.nights || 1;
-                        const charge = parseFloat(selectedRoom.extra_bed_charge) || 0;
                         await post(`/billing/${coBilling.id}/items`, {
-                          description: `Extra Bed (${nights} night${nights > 1 ? 's' : ''} x ${formatCurrency(charge)})`,
-                          amount: charge * nights,
+                          description: `Extra Bed (${bedNights} night${bedNights > 1 ? 's' : ''} x ${formatCurrency(bedPrice)} incl. GST)`,
+                          amount: gstExclusiveRate(bedPrice * bedNights), // the bill adds GST on top
                           quantity: 1,
                           item_type: 'service',
                         });
-                        toast.success(`Extra bed charge of ${formatCurrency(charge * nights)} added to bill`);
+                        toast.success(`Extra bed charge of ${formatCurrency(bedPrice * bedNights)} added to bill`);
                         fetchData();
                         setShowCheckOutModal(false);
                       } catch (err) {

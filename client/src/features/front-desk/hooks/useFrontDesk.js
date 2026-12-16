@@ -85,6 +85,8 @@ export default function useFrontDesk() {
   const [bookingType, setBookingType] = useState('nightly'); // 'nightly' or 'hourly'
   const [expectedHours, setExpectedHours] = useState(2);
   const [extraBeds, setExtraBeds] = useState(0);
+  // Extra bed price per night incl. GST as typed by staff; null = use the room's configured charge
+  const [extraBedPrice, setExtraBedPrice] = useState(null);
   const [isGroupBooking, setIsGroupBooking] = useState(false);
   const [selectedGroupRooms, setSelectedGroupRooms] = useState([]);
   const [bookingForm, setBookingForm] = useState({
@@ -154,6 +156,7 @@ export default function useFrontDesk() {
     setBookingType('nightly');
     setExpectedHours(2);
     setExtraBeds(0);
+    setExtraBedPrice(null);
     setBookingDiscount(false);
     setBookingDiscountType('percentage');
     setBookingDiscountValue('');
@@ -228,6 +231,14 @@ export default function useFrontDesk() {
     return Math.min(Math.round(amt), Math.floor(base)); // whole rupees
   };
 
+  const extraBedInclGst = extraBedPrice !== null
+    ? (parseFloat(extraBedPrice) || 0)
+    : gstInclusiveRate(selectedRoom?.extra_bed_charge);
+  // GST-exclusive charge, as the server stores it
+  const extraBedCharge = extraBedPrice !== null
+    ? gstExclusiveRate(extraBedPrice)
+    : (parseFloat(selectedRoom?.extra_bed_charge) || 0);
+
   const createReservationData = () => {
     const isHourly = bookingType === 'hourly';
     const isComp = complimentary && !isHourly;
@@ -254,7 +265,7 @@ export default function useFrontDesk() {
         : {}),
       special_requests: specialReqs,
       meal_plan: mealPlan,
-      ...(extraBeds > 0 && !isHourly ? { extra_beds: extraBeds, extra_bed_charge: parseFloat(selectedRoom?.extra_bed_charge) || 0 } : {}),
+      ...(extraBeds > 0 && !isHourly && !isGroupBooking ? { extra_beds: extraBeds, extra_bed_charge: extraBedCharge } : {}),
       ...(isComp ? { is_complimentary: true, complimentary_reason: compReason.trim() } : {}),
       // Auto-discount for unchecked BF/Dinner (deducted from misc)
       ...(() => {
@@ -284,11 +295,11 @@ export default function useFrontDesk() {
             else if (adults === 2) miscPerNight = parseFloat(selectedRoom.double_misc) || 0;
             else if (adults >= 3) miscPerNight = parseFloat(selectedRoom.triple_misc) || 0;
           }
-          const extraBedPre = (!isGroup && extraBeds > 0) ? nights * extraBeds * (parseFloat(selectedRoom?.extra_bed_charge) || 0) : 0;
+          const extraBedPre = (!isGroupBooking && extraBeds > 0) ? nights * extraBeds * extraBedCharge : 0;
           const noGst = miscPerNight * nights + getMealSurcharge(adults) * nights * roomRates.length;
           const pre = roomRates.reduce((s, r) => s + nights * r, 0) + extraBedPre + noGst;
           const incl = roomRates.reduce((s, r) => s + nights * gstInclusiveRate(r), 0)
-            + (extraBedPre > 0 ? nights * extraBeds * gstInclusiveRate(parseFloat(selectedRoom?.extra_bed_charge) || 0) : 0) + noGst;
+            + (extraBedPre > 0 ? nights * extraBeds * extraBedInclGst : 0) + noGst;
           const omIncl = calcOmDiscount(Math.max(0, incl - mealDiscount));
           // Round UP to the paisa so the server's bill lands exactly on the round figure shown
           omDiscount = incl > 0 ? Math.ceil(omIncl * (pre / incl) * 100 - 1e-9) / 100 : 0;
@@ -824,7 +835,7 @@ export default function useFrontDesk() {
     showBookingModal, setShowBookingModal,
     bookingType, setBookingType,
     expectedHours, setExpectedHours,
-    extraBeds, setExtraBeds,
+    extraBeds, setExtraBeds, extraBedPrice, setExtraBedPrice, extraBedInclGst,
     isGroupBooking, setIsGroupBooking,
     selectedGroupRooms, setSelectedGroupRooms,
     bookingForm, setBookingForm,

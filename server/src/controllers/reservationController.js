@@ -477,7 +477,8 @@ const create = async (req, res, next) => {
 
     // Extra bed handling
     const extraBeds = parseInt(rest.extra_beds) || 0;
-    const extraBedCharge = (extraBeds > 0 && !isComp) ? (parseFloat(room.extra_bed_charge) || 0) : 0;
+    // Staff may enter their own (GST-exclusive) charge at booking; otherwise the room's configured charge
+    const extraBedCharge = (extraBeds > 0 && !isComp) ? (parseFloat(rest.extra_bed_charge ?? room.extra_bed_charge) || 0) : 0;
 
     let finalRate, total_amount, finalHourlyRate;
     if (isHourly) {

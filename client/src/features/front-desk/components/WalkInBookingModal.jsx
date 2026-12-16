@@ -33,6 +33,7 @@ export default function WalkInBookingModal({
   showBookingModal, setShowBookingModal, selectedRoom, bookingType, setBookingType,
   isGroupBooking, setIsGroupBooking, selectedGroupRooms, setSelectedGroupRooms,
   bookingForm, setBookingForm, expectedHours, setExpectedHours, extraBeds, setExtraBeds,
+  extraBedPrice, setExtraBedPrice, extraBedInclGst,
   mealPlan, setMealPlan, mealRates, getMealSurcharge,
   includeBreakfast, setIncludeBreakfast, includeDinner, setIncludeDinner, showMealDiscount,
   bookingDiscount, setBookingDiscount, bookingDiscountType, setBookingDiscountType,
@@ -296,15 +297,24 @@ export default function WalkInBookingModal({
                   </>
                 )}
 
-                {/* Extra Bed (nightly only) */}
-                {bookingType === 'nightly' && selectedRoom?.extra_bed_charge > 0 && (
+                {/* Extra Bed (nightly, single room) */}
+                {bookingType === 'nightly' && !isGroupBooking && selectedRoom?.extra_bed_charge > 0 && (
                   <div className="col-12 mt-2">
                     <div style={{ background: P.accentLight, border: `1.5px solid ${P.accent}`, borderRadius: 10, padding: '10px 14px', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
                       <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                         <i className="bi bi-house-add" style={{ color: P.accent, fontSize: 16 }}></i>
                         <div>
                           <div style={{ fontSize: 12, fontWeight: 700, color: P.ink }}>Extra Bed</div>
-                          <div style={{ fontSize: 10, color: P.muted }}>+{formatCurrency(gstInclusiveRate(selectedRoom.extra_bed_charge))}/night</div>
+                          <div style={{ fontSize: 10, color: P.muted, display: 'flex', alignItems: 'center', gap: 4 }}>
+                            ₹
+                            <input type="number" min="0" aria-label="Extra bed price per night including GST"
+                              value={extraBedPrice ?? extraBedInclGst}
+                              onChange={e => setExtraBedPrice(e.target.value)}
+                              onBlur={() => { if (extraBedPrice === '') setExtraBedPrice(null); }}
+                              title="Enter the extra bed price per night incl. 5% GST"
+                              style={{ width: 76, padding: '2px 6px', fontSize: 12, fontWeight: 700, color: P.ink, border: `1px solid ${P.border}`, borderRadius: 6, textAlign: 'right' }} />
+                            /bed/night (incl. GST)
+                          </div>
                         </div>
                       </div>
                       <div className="d-flex align-items-center gap-2">
@@ -685,7 +695,7 @@ export default function WalkInBookingModal({
                 const rate = Number(bookingForm.rate_per_night) || selectedRoom?.base_rate || 0;
                 const rateInclGst = gstInclusiveRate(rate);
                 const totalInclGst = nights * rateInclGst;
-                const extraBedTotal = extraBeds > 0 ? nights * extraBeds * gstInclusiveRate(parseFloat(selectedRoom?.extra_bed_charge) || 0) : 0;
+                const extraBedTotal = extraBeds > 0 && !isGroupBooking ? nights * extraBeds * extraBedInclGst : 0;
                 const mealPerNight = getMealSurcharge(bookingForm.adults);
                 const totalMeal = mealPerNight * nights;
                 // Misc charges (no GST) based on adults

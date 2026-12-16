@@ -102,7 +102,7 @@ export default function ReservationFormModal({
   selectedGroupRooms, setSelectedGroupRooms,
   availableRoomsForGroup, toggleGroupRoom, setGroupRoomGuestName, fetchAvailableRoomsForGroup,
   bookingType, setBookingType, expectedHours, setExpectedHours,
-  extraBeds, setExtraBeds,
+  extraBeds, setExtraBeds, extraBedPrice, setExtraBedPrice, extraBedInclGst,
   mealPlan, setMealPlan, mealRates,
   omDiscount, setOmDiscount, omDiscountType, setOmDiscountType,
   omDiscountValue, setOmDiscountValue, omDiscountReason, setOmDiscountReason,
@@ -111,9 +111,17 @@ export default function ReservationFormModal({
   hourlyTotalCalc, grandTotalBeforeDiscount, extraBedTotalCalc, totalMiscCalc,
   grandTotalWithExtras, omDiscountAmount, omDiscountBase, grandTotal,
   getHourlyTotal, roomTypes, rooms,
-  setFormData,
+  setFormData, handleSingleRoomSelect, getRateForAdults,
 }) {
   if (!showFormModal) return null;
+
+  // 3 adults in a room with no triple rate falls back to its standard rate — tell staff
+  const pickedRooms = isGroupBooking
+    ? selectedGroupRooms
+    : [selectedSingleRoom || roomTypes.find(rt => rt.name === selectedRoomType)].filter(Boolean);
+  const noTripleRate = bookingType !== 'hourly' && formData.adults >= 3
+    ? pickedRooms.filter(r => !r.triple_rate).map(r => r.room_number ? `Room ${r.room_number}` : capitalize(r.name)).join(', ')
+    : '';
 
   return (
     <div className="modal fade show" style={{ display: 'block' }} tabIndex="-1" onClick={handleCloseModal}>
@@ -255,6 +263,11 @@ export default function ReservationFormModal({
                           <option key={opt.value} value={opt.value}>{opt.label}</option>
                         ))}
                       </select>
+                      {noTripleRate && (
+                        <small style={{ fontSize: 11, color: '#c2410c' }}>
+                          No triple rate set for {noTripleRate} — its standard rate is applied
+                        </small>
+                      )}
                     </div>
                   </div>
                 </div>
@@ -269,7 +282,20 @@ export default function ReservationFormModal({
                         <i className="bi bi-house-add" style={{ color: '#92400e', fontSize: 16 }}></i>
                         <div>
                           <div style={{ fontSize: 13, fontWeight: 700, color: '#1a1a2e' }}>Extra Bed</div>
-                          <div style={{ fontSize: 11, color: '#92400e' }}>+{formatCurrency(gstInclusiveRate(selectedSingleRoom.extra_bed_charge))}/night <span style={{ color: '#94a3b8' }}>incl. GST</span></div>
+                          <div className="d-flex align-items-center" style={{ fontSize: 11, color: '#92400e', gap: 4 }}>
+                            ₹
+                            <input
+                              type="number"
+                              min="0"
+                              aria-label="Extra bed price per night including GST"
+                              value={extraBedPrice ?? extraBedInclGst}
+                              onChange={e => setExtraBedPrice(e.target.value)}
+                              onBlur={() => { if (extraBedPrice === '') setExtraBedPrice(null); }}
+                              title="Enter the extra bed price per night incl. 5% GST"
+                              style={{ width: 80, padding: '2px 6px', fontSize: 13, fontWeight: 700, border: '1px solid #d1d5db', borderRadius: 6, textAlign: 'right' }}
+                            />
+                            /bed/night <span style={{ color: '#94a3b8' }}>(incl. GST — editable)</span>
+                          </div>
                         </div>
                       </div>
                       <div className="d-flex align-items-center gap-2">
@@ -314,7 +340,7 @@ export default function ReservationFormModal({
                                 <div style={{ fontSize: 12, fontWeight: 600, color: bookingType === 'hourly' ? '#92400e' : '#1a1a2e' }}>
                                   {bookingType === 'hourly'
                                     ? `${formatCurrency(gstInclusiveRate(getHourlyTotal(expectedHours, rm)))} / ${expectedHours}h`
-                                    : `${formatCurrency(gstInclusiveRate(rm.base_rate || rm.rate || 0))}/night`
+                                    : `${formatCurrency(gstInclusiveRate(getRateForAdults(rm, formData.adults)))}/night`
                                   }
                                 </div>
                               </div>
@@ -347,8 +373,12 @@ export default function ReservationFormModal({
                               if (bookingType === 'hourly') {
                                 return <>{formatCurrency(gstInclusiveRate(getHourlyTotal(expectedHours, rt)))} <small>/ {expectedHours}h <span style={{ fontSize: '0.7em', opacity: 0.7 }}>incl. GST</span></small></>;
                               }
-                              const defaultRate = parseFloat(rt.double_rate || rt.single_rate || rt.triple_rate || rt.price);
-                              const defaultMisc = parseFloat(rt.double_rate ? rt.double_misc : rt.single_rate ? rt.single_misc : rt.triple_misc) || 0;
+                              // Show the price for the guest count staff chose, else the type's default occupancy
+                              const occ = formData.guests_chosen
+                                ? Math.min(3, formData.adults)
+                                : rt.double_rate ? 2 : rt.single_rate ? 1 : 3;
+                              const defaultRate = getRateForAdults(rt, occ);
+                              const defaultMisc = parseFloat(occ === 1 ? rt.single_misc : occ === 2 ? rt.double_misc : rt.triple_misc) || 0;
                               return (
                                 <>
                                   {formatCurrency(gstInclusiveRate(defaultRate) + defaultMisc)}
@@ -427,22 +457,7 @@ export default function ReservationFormModal({
                             const isSelected = selectedSingleRoom?.id === rm.id;
                             return (
                               <div className="col-md-4 col-lg-3" key={rm.id}>
-                                <div onClick={() => {
-                                  setSelectedSingleRoom(isSelected ? null : rm);
-                                  if (!isSelected) {
-                                    // Set default adults based on room's available rates
-                                    const hasDouble = rm.double_rate;
-                                    const hasTriple = rm.triple_rate;
-                                    const hasSingle = rm.single_rate;
-                                    const defaultAdults = hasDouble ? 2 : hasTriple ? 3 : hasSingle ? 1 : 2;
-                                    const rate = (defaultAdults === 1 && hasSingle) ? parseFloat(rm.single_rate)
-                                      : (defaultAdults === 2 && hasDouble) ? parseFloat(rm.double_rate)
-                                      : (defaultAdults >= 3 && hasTriple) ? parseFloat(rm.triple_rate)
-                                      : parseFloat(rm.double_rate || rm.base_rate || rm.single_rate || rm.triple_rate || 0);
-                                    const guestLabel = defaultAdults === 1 ? '1_adult' : defaultAdults === 2 ? '2_adults' : '3_adults';
-                                    setFormData(prev => ({ ...prev, rate_per_night: rate, adults: defaultAdults, guests_count: guestLabel }));
-                                  }
-                                }} style={{
+                                <div onClick={() => handleSingleRoomSelect(rm)} style={{
                                   cursor: 'pointer', padding: '10px 12px', borderRadius: 8,
                                   border: `2px solid ${isSelected ? '#10b981' : '#e2e8f0'}`,
                                   background: isSelected ? '#f0fdf4' : '#fff',
@@ -456,7 +471,7 @@ export default function ReservationFormModal({
                                   <div style={{ fontSize: 12, fontWeight: 600, color: bookingType === 'hourly' ? '#92400e' : '#1a1a2e' }}>
                                     {bookingType === 'hourly'
                                       ? `${formatCurrency(gstInclusiveRate(getHourlyTotal(expectedHours, rm)))} / ${expectedHours}h`
-                                      : `${formatCurrency(gstInclusiveRate(rm.base_rate || rm.rate || 0))}/night`
+                                      : `${formatCurrency(gstInclusiveRate(getRateForAdults(rm, formData.adults)))}/night`
                                     }
                                   </div>
                                 </div>

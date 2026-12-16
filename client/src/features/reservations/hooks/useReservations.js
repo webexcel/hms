@@ -42,10 +42,10 @@ export const PAYMENT_OPTIONS = [
 ];
 
 export const GUEST_OPTIONS = [
-  { label: '1 Adult', value: '1_adult' },
-  { label: '2 Adults', value: '2_adults' },
-  { label: '2 Adults, 1 Child', value: '2_adults_1_child' },
-  { label: '3 Adults', value: '3_adults' },
+  { label: '1 Adult (Single)', value: '1_adult' },
+  { label: '2 Adults (Double)', value: '2_adults' },
+  { label: '2 Adults, 1 Child (Double)', value: '2_adults_1_child' },
+  { label: '3 Adults (Triple)', value: '3_adults' },
 ];
 
 export const initialFormData = {
@@ -55,6 +55,7 @@ export const initialFormData = {
   check_in: dayjs().format('YYYY-MM-DD'),
   check_out: dayjs().add(1, 'day').format('YYYY-MM-DD'),
   guests_count: '2_adults',
+  guests_chosen: false, // true once staff pick the guest count themselves; room selection then keeps it
   adults: 2,
   children: 0,
   rate_per_night: '',
@@ -136,6 +137,8 @@ export default function useReservations() {
   const [bookingType, setBookingType] = useState('nightly');
   const [expectedHours, setExpectedHours] = useState(2);
   const [extraBeds, setExtraBeds] = useState(0);
+  // Extra bed price per night incl. GST as typed by staff; null = use the room's configured charge
+  const [extraBedPrice, setExtraBedPrice] = useState(null);
 
   // Room transfer state
   const [showRoomTransferModal, setShowRoomTransferModal] = useState(false);
@@ -238,7 +241,7 @@ export default function useReservations() {
     setSelectedGroupRooms(prev => {
       const exists = prev.find(r => r.room_id === rm.id);
       if (exists) return prev.filter(r => r.room_id !== rm.id);
-      return [...prev, { room_id: rm.id, room_number: rm.room_number, room_type: rm.room_type || rm.type, rate: parseFloat(rm.base_rate || rm.rate || 0), hourly_rate: parseFloat(rm.hourly_rate) || Math.round((parseFloat(rm.base_rate || rm.rate || 0)) * 0.35), hourly_rates: rm.hourly_rates, guest_name: '' }];
+      return [...prev, { room_id: rm.id, room_number: rm.room_number, room_type: rm.room_type || rm.type, rate: getRateForAdults(rm, formData.adults), single_rate: rm.single_rate, double_rate: rm.double_rate, triple_rate: rm.triple_rate, base_rate: rm.base_rate, hourly_rate: parseFloat(rm.hourly_rate) || Math.round((parseFloat(rm.base_rate || rm.rate || 0)) * 0.35), hourly_rates: rm.hourly_rates, guest_name: '' }];
     });
   };
 
@@ -340,6 +343,7 @@ export default function useReservations() {
     setBookingType('nightly');
     setExpectedHours(2);
     setExtraBeds(0);
+    setExtraBedPrice(null);
     fetchAvailableRoomsForGroup(checkIn, checkOut);
     setShowFormModal(true);
   };
@@ -375,13 +379,37 @@ export default function useReservations() {
     return parseFloat(room.double_rate || room.base_rate || room.single_rate || room.triple_rate || 0);
   };
 
+  // Guest count + rate to use when a room (or room type) is picked. A count staff chose themselves
+  // is kept; otherwise default to the room's own occupancy (double, else triple, else single).
+  const getOccupancyForRoom = (room, prev) => {
+    if (prev.guests_chosen) return { rate_per_night: getRateForAdults(room, prev.adults) };
+    const adults = room.double_rate ? 2 : room.triple_rate ? 3 : room.single_rate ? 1 : 2;
+    return {
+      adults,
+      guests_count: adults === 1 ? '1_adult' : `${adults}_adults`,
+      rate_per_night: getRateForAdults(room, adults),
+    };
+  };
+
+  const handleSingleRoomSelect = (room) => {
+    if (selectedSingleRoom?.id === room.id) { setSelectedSingleRoom(null); return; }
+    setSelectedSingleRoom(room);
+    setExtraBedPrice(null);
+    setFormData((prev) => ({ ...prev, ...getOccupancyForRoom(room, prev) }));
+  };
+
   const handleFormChange = (field, value) => {
+    if (field === 'guests_count') {
+      const adultCount = parseInt(value) || 2;
+      setSelectedGroupRooms(prev => prev.map(r => ({ ...r, rate: getRateForAdults(r, adultCount) })));
+    }
     setFormData((prev) => {
       const next = { ...prev, [field]: value };
       // When guests_count changes, update adults and rate
       if (field === 'guests_count') {
         const adultCount = parseInt(value) || 2;
         next.adults = adultCount;
+        next.guests_chosen = true;
         // Use individual room if selected, else use room type data
         const rateSource = selectedSingleRoom || roomTypes.find(r => r.name === prev.room_type);
         if (rateSource) {
@@ -404,13 +432,10 @@ export default function useReservations() {
     // Find the room type data to get correct rate based on occupancy
     const rt = roomTypes.find(r => r.name === type);
     if (rt) {
-      const hasDouble = rt.double_rate;
-      const hasTriple = rt.triple_rate;
-      const hasSingle = rt.single_rate;
-      const defaultAdults = hasDouble ? 2 : hasTriple ? 3 : hasSingle ? 1 : 2;
-      const rate = getRateForAdults(rt, defaultAdults);
-      const guestLabel = defaultAdults === 1 ? '1_adult' : defaultAdults === 2 ? '2_adults' : '3_adults';
-      setFormData((prev) => ({ ...prev, room_type: type, rate_per_night: rate || price, adults: defaultAdults, guests_count: guestLabel }));
+      setFormData((prev) => {
+        const occupancy = getOccupancyForRoom(rt, prev);
+        return { ...prev, room_type: type, ...occupancy, rate_per_night: occupancy.rate_per_night || price };
+      });
     } else {
       setFormData((prev) => ({ ...prev, room_type: type, rate_per_night: price || prev.rate_per_night }));
     }
@@ -429,8 +454,11 @@ export default function useReservations() {
   const grandTotalBeforeDiscount = isHourlyBooking
     ? gstInclusiveRate(hourlyTotalCalc)
     : nights * rateInclGst;
+  const extraBedInclGst = extraBedPrice !== null
+    ? (parseFloat(extraBedPrice) || 0)
+    : gstInclusiveRate(selectedSingleRoom?.extra_bed_charge);
   const extraBedTotalCalc = (!isHourlyBooking && extraBeds > 0 && selectedSingleRoom?.extra_bed_charge)
-    ? nights * extraBeds * gstInclusiveRate(parseFloat(selectedSingleRoom.extra_bed_charge))
+    ? nights * extraBeds * extraBedInclGst
     : 0;
   // Misc charges (no GST) based on adults and room config
   const miscCalcSource = selectedSingleRoom || roomTypes.find(r => r.name === formData.room_type);
@@ -512,7 +540,11 @@ export default function useReservations() {
         meal_plan: isHourly ? 'none' : mealPlan,
         booking_type: bookingType,
         ...(isHourly ? { expected_hours: expectedHours } : {}),
-        ...(extraBeds > 0 && !isHourly ? { extra_beds: extraBeds } : {}),
+        ...(extraBeds > 0 && !isHourly && !isGroupBooking ? {
+          extra_beds: extraBeds,
+          // Entered incl. GST; the server stores the GST-exclusive charge
+          ...(extraBedPrice !== null ? { extra_bed_charge: gstExclusiveRate(extraBedPrice) } : {}),
+        } : {}),
         ...(advanceAmount > 0 ? { advance_paid: advanceAmount, payment_mode: formData.advance_method || 'upi' } : {}),
         ...(isComplimentary ? { is_complimentary: true, complimentary_reason: compReason.trim() } : {}),
       };
@@ -777,7 +809,7 @@ export default function useReservations() {
     // Booking options
     bookingType, setBookingType,
     expectedHours, setExpectedHours,
-    extraBeds, setExtraBeds,
+    extraBeds, setExtraBeds, extraBedPrice, setExtraBedPrice, extraBedInclGst,
     mealPlan, setMealPlan, mealRates,
     omDiscount, setOmDiscount,
     omDiscountType, setOmDiscountType,
@@ -813,6 +845,6 @@ export default function useReservations() {
     handleConfirmCancel,
 
     // Form data setter (for room picker)
-    setFormData,
+    setFormData, handleSingleRoomSelect, getRateForAdults,
   };
 }
