@@ -58,6 +58,17 @@ const { rebalanceGroup, describeMoves, owedByOta } = require('../utils/groupPaym
 
 // After a group room checks in, spread the group's payment (usually on the primary's bill)
 // to the rooms that owe. Never blocks the check-in.
+// After cancelling a booking, free its room — unless another guest is checked in there now
+// (e.g. an old no-show booking cancelled after the room was given to a walk-in).
+const freeRoomAfterCancel = async (Reservation, reservation, options = {}) => {
+  if (!reservation.room) return;
+  const inHouse = await Reservation.count({
+    where: { room_id: reservation.room_id, id: { [Op.ne]: reservation.id }, status: 'checked_in' },
+    ...options,
+  });
+  if (!inHouse) await reservation.room.update({ status: 'available', cleanliness_status: 'clean' }, options);
+};
+
 const spreadGroupPayment = async (req, groupId) => {
   if (!groupId) return;
   try {
@@ -1208,7 +1219,7 @@ const cancel = async (req, res, next) => {
     }
 
     await reservation.update({ status: 'cancelled' });
-    await reservation.room.update({ status: 'available', cleanliness_status: 'clean' });
+    await freeRoomAfterCancel(Reservation, reservation);
 
     // Handle refund based on cancellation rules
     const advancePaid = parseFloat(reservation.advance_paid) || 0;
@@ -1891,6 +1902,13 @@ const groupCheckIn = async (req, res, next) => {
           }, { transaction: t });
           await createReservationBillingItems(BillingItem, newBilling.id, reservation, reservation.room, { transaction: t });
           await recalculateBillingTotals(newBilling, BillingItem, { transaction: t });
+        } else {
+          // A bill may already exist only to hold the advance (made at booking) — add the room charges to it
+          const hasRoomCharge = await BillingItem.findOne({ where: { billing_id: existingBilling.id, item_type: 'room_charge' }, transaction: t });
+          if (!hasRoomCharge) {
+            await createReservationBillingItems(BillingItem, existingBilling.id, reservation, reservation.room, { transaction: t });
+            await recalculateBillingTotals(existingBilling, BillingItem, { transaction: t });
+          }
         }
       }
     });
@@ -2048,7 +2066,7 @@ const groupCancel = async (req, res, next) => {
     await sequelize.transaction(async (t) => {
       for (const reservation of reservations) {
         await reservation.update({ status: 'cancelled' }, { transaction: t });
-        await reservation.room.update({ status: 'available', cleanliness_status: 'clean' }, { transaction: t });
+        await freeRoomAfterCancel(Reservation, reservation, { transaction: t });
       }
     });
 
