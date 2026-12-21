@@ -575,7 +575,7 @@ export default function FormatAReportPage() {
         </div>
 
         {/* Every transaction of this shift, by type and mode */}
-        {!viewingReport && <ShiftBreakup report={report} />}
+        {!viewingReport && <ShiftBreakup report={report} openingBalance={form.opening_balance} />}
 
         {/* Room Activity Table */}
         {report && (() => {

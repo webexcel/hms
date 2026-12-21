@@ -308,8 +308,12 @@ async function processOtaCancellation(db, webhookEvent) {
 
   await reservation.update({ status: 'cancelled' });
 
+  // Free the room — unless another guest is checked in there now
   if (reservation.room) {
-    await reservation.room.update({ status: 'available' });
+    const inHouse = await Reservation.count({
+      where: { room_id: reservation.room_id, id: { [Op.ne]: reservation.id }, status: 'checked_in' },
+    });
+    if (!inHouse) await reservation.room.update({ status: 'available' });
   }
 
   await inventorySync.handleInventoryChange(db, reservation.id);
