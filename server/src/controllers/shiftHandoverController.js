@@ -1,5 +1,6 @@
 const { Op } = require('sequelize');
 const dayjs = require('dayjs');
+const logger = require('../utils/logger');
 const { getPagination, getPagingData } = require('../utils/pagination');
 const waNotifier = require('../services/whatsapp/hotelNotifier');
 const { faKey, isRealFaClose, today: todayYmd, yesterday: yesterdayYmd, ymd } = require('../utils/shiftClose');
@@ -894,6 +895,10 @@ const getFormatA = async (req, res, next) => {
         : { shift_date: reportDate, created_at: { [Op.between]: [dayStart, dayEnd] } },
       order: [['created_at', 'ASC']],
       raw: true,
+    }).catch((err) => {
+      // Table not created yet (run scripts/createNewTables.js) — the report must still open
+      logger.error(`Format A: other receipts unavailable: ${err.message}`);
+      return [];
     }) : [];
     const otherReceiptsByMethod = { cash: 0, card: 0, upi: 0, bank_transfer: 0 };
     for (const r of otherReceipts) {
@@ -1111,7 +1116,7 @@ const getCashLedger = async (req, res, next) => {
       const others = await req.db.OtherReceipt.findAll({
         where: { created_at: { [Op.between]: [fromDate, toDate] } },
         raw: true,
-      });
+      }).catch((err) => { logger.error(`Cash ledger: other receipts unavailable: ${err.message}`); return []; });
       for (const o of others) {
         entries.push({
           time: o.created_at || o.createdAt,

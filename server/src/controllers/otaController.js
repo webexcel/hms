@@ -255,7 +255,7 @@ const removePayment = async (req, res, next) => {
     // Was this payout handed over at the desk? Then its cash sits in a shift report too.
     let receipt = null;
     if (OtherReceipt) {
-      const linked = await OtherReceipt.findAll({ where: { ota_payment_ids: { [Op.ne]: null } } });
+      const linked = await OtherReceipt.findAll({ where: { ota_payment_ids: { [Op.ne]: null } } }).catch(() => []);
       receipt = linked.find(r => (Array.isArray(r.ota_payment_ids) ? r.ota_payment_ids : []).map(Number).includes(p.id)) || null;
       if (receipt?.shift_handover_id) {
         return res.status(400).json({
