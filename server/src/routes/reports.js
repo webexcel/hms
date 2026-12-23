@@ -9,6 +9,7 @@ router.use(authorize('admin', 'manager', 'front_desk'));
 router.get('/revenue', reportController.revenue);
 router.get('/occupancy', reportController.occupancy);
 router.get('/daily-summary', reportController.dailySummary);
+router.get('/overview', require('../controllers/reportOverviewController').overview);
 router.get('/guest-stats', reportController.guestStats);
 router.get('/guest-statistics', reportController.guestStats);
 router.get('/checkout-history', reportController.checkoutHistory);

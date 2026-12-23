@@ -291,4 +291,4 @@ const removePayment = async (req, res, next) => {
   }
 };
 
-module.exports = { list, settle, removePayment };
+module.exports = { list, settle, removePayment, otaName };
