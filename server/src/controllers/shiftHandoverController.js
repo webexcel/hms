@@ -36,6 +36,22 @@ const list = async (req, res, next) => {
   }
 };
 
+// Days left without any Format A report before `reportDate`: everything between the last saved
+// report's date and reportDate. Empty when there is no earlier report at all (first report ever).
+const findSkippedDates = async (ShiftHandover, reportDate) => {
+  const last = await ShiftHandover.max('shift_date', {
+    where: { report_number: { [Op.regexp]: '^FA-[0-9]+$' }, shift_date: { [Op.lt]: reportDate } },
+  });
+  if (!last) return { last_saved_date: null, skipped_dates: [] };
+  const skipped = [];
+  for (let d = dayjs(ymd(last)).add(1, 'day'); d.isBefore(dayjs(reportDate), 'day') && skipped.length < 60; d = d.add(1, 'day')) {
+    skipped.push(d.format('YYYY-MM-DD'));
+  }
+  return { last_saved_date: ymd(last), skipped_dates: skipped };
+};
+const SKIP_OVERRIDE_ROLES = ['admin', 'manager'];
+const fmtDay = (d) => dayjs(d).format('DD MMM');
+
 const create = async (req, res, next) => {
   try {
     const { sequelize, ShiftHandover, User, Room, Reservation, Billing, Payment } = req.db;
@@ -54,6 +70,33 @@ const create = async (req, res, next) => {
         return res.status(400).json({ message: `${existing.report_number} already exists for ${shift_date} (${shift}). Cannot create duplicate.` });
       }
     }
+
+    // A day with no shift report in between? Its money would land in this report.
+    // Admin / manager may save anyway with a reason; everyone else saves the missed day first.
+    let skipNote = '';
+    if (shift_date) {
+      const { skipped_dates: skipped } = await findSkippedDates(ShiftHandover, ymd(shift_date));
+      if (skipped.length) {
+        const list = skipped.map(fmtDay).join(', ');
+        const reason = String(req.body.skip_reason || '').trim();
+        if (!SKIP_OVERRIDE_ROLES.includes(req.user?.role)) {
+          return res.status(409).json({
+            code: 'DATE_SKIPPED', skipped_dates: skipped, can_override: false,
+            message: `No shift report saved for ${list}. Save ${fmtDay(skipped[0])} first (change the report date), or ask a manager.`,
+          });
+        }
+        if (reason.length < 5) {
+          return res.status(409).json({
+            code: 'DATE_SKIPPED', skipped_dates: skipped, can_override: true,
+            message: `No shift report saved for ${list}. Save that day first, or give a reason to save ${fmtDay(shift_date)} anyway.`,
+          });
+        }
+        skipNote = ` | Skipped ${list}: ${reason.slice(0, 200)}`;
+        logger.warn(`Format A saved for ${ymd(shift_date)} with no report for ${list} by user ${req.user?.id}: ${reason}`);
+      }
+    }
+    delete req.body.skip_reason;
+    if (skipNote) req.body.notes = `${req.body.notes || ''}${skipNote}`.slice(0, 2000);
 
     // Generate next FA sequence number — only count FA-NNNN format
     const lastReport = await ShiftHandover.findOne({
@@ -965,6 +1008,7 @@ const getFormatA = async (req, res, next) => {
       last_report_number: lastHandover?.report_number || null,
       period_start: dayjs(dayStart).format('YYYY-MM-DD HH:mm:ss'),
       period_end: dayjs(dayEnd).format('YYYY-MM-DD HH:mm:ss'),
+      ...(await findSkippedDates(ShiftHandover, reportDate)),
       shifts_saved_today: (await ShiftHandover.findAll({
         where: {
           shift_date: reportDate,

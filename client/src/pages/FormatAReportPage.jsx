@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
 import { useApi } from '../hooks/useApi';
+import { useAuth } from '../context/AuthContext';
 import { formatCurrency } from '../utils/formatters';
 import dayjs from 'dayjs';
 import ShiftBreakup from '../features/shift-handover/components/ShiftBreakup';
@@ -37,6 +38,8 @@ const INITIAL_FORM = {
 
 export default function FormatAReportPage() {
   const api = useApi();
+  const { user } = useAuth();
+  const canSkipDay = ['admin', 'manager'].includes(user?.role);
   const [report, setReport] = useState(null);
   const [loading, setLoading] = useState(true);
   const [date, setDate] = useState(dayjs().format('YYYY-MM-DD'));
@@ -245,9 +248,23 @@ export default function FormatAReportPage() {
     if (unpaidRest.length > 0 && !window.confirm(
       `${unpaidRest.length} restaurant bill(s) worth ${formatCurrency(report.unpaid_restaurant_total)} are not marked paid (no payment mode) and are NOT counted in this report.\n\nMark them paid in Restaurant → Walk-in Bills first.\n\nClose the shift anyway?`
     )) return;
+    // A day between the last saved report and this one has no report: its money would land here
+    const skipped = report?.skipped_dates || [];
+    let skipReason;
+    if (skipped.length) {
+      const list = skipped.map(d => dayjs(d).format('DD MMM')).join(', ');
+      if (!canSkipDay) {
+        alert(`No shift report saved for ${list}.\n\nChange the report date to ${dayjs(skipped[0]).format('DD MMM YYYY')} and save that day first, or ask a manager.`);
+        return;
+      }
+      skipReason = window.prompt(`No shift report saved for ${list}.\n\nIts money will be counted in this ${dayjs(date).format('DD MMM')} report. To save that day instead, press Cancel and change the date.\n\nTo save ${dayjs(date).format('DD MMM')} anyway, type the reason:`);
+      if (skipReason == null) return;
+      if (skipReason.trim().length < 5) { alert('Please type a reason (at least 5 letters).'); return; }
+    }
     try {
       setSaving(true);
       const res = await api.post('/shift-handover', {
+        skip_reason: skipReason,
         shift_date: date,
         shift,
         cash_in_hand: closingBalance,
@@ -316,6 +333,20 @@ export default function FormatAReportPage() {
           </button>
         </div>
       </div>
+
+      {report?.skipped_dates?.length > 0 && (
+        <div className="d-print-none mb-3" style={{ background: '#fef2f2', border: '1px solid #fca5a5', borderRadius: 8, padding: '8px 12px', fontSize: 12, color: '#991b1b', display: 'flex', alignItems: 'center', gap: 10 }}>
+          <i className="bi bi-calendar-x-fill" style={{ color: '#dc2626', fontSize: 16 }}></i>
+          <div style={{ flex: 1 }}>
+            <strong>No shift report saved for {report.skipped_dates.map(d => dayjs(d).format('DD MMM')).join(', ')}.</strong>
+            {' '}Last report was for {dayjs(report.last_saved_date).format('DD MMM YYYY')}. Save the missed day first so its money is not counted in {dayjs(date).format('DD MMM')}.
+            {!canSkipDay && ' Only a manager can skip a day.'}
+          </div>
+          <button className="btn btn-sm btn-danger" style={{ whiteSpace: 'nowrap', fontSize: 11 }} onClick={() => setDate(report.skipped_dates[0])}>
+            Open {dayjs(report.skipped_dates[0]).format('DD MMM')}
+          </button>
+        </div>
+      )}
 
       {report?.unpaid_restaurant_orders?.length > 0 && (
         <div className="d-print-none mb-3" style={{ background: '#fef2f2', border: '1px solid #fca5a5', borderRadius: 8, padding: '8px 12px', fontSize: 12, color: '#991b1b', display: 'flex', alignItems: 'center', gap: 10 }}>

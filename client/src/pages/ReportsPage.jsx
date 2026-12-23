@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import dayjs from 'dayjs';
+import { Link } from 'react-router-dom';
 import {
   Chart, CategoryScale, LinearScale, BarElement, BarController, LineElement, LineController, PointElement, Tooltip, Legend,
 } from 'chart.js';
@@ -415,30 +416,64 @@ function GstTab({ d, range }) {
   );
 }
 
+const STATUS_LABEL = { checked_in: 'In house', checked_out: 'Checked out', no_booking: 'Banquet / other' };
+
+// Days a bill has been owing since the guest left (checked out) or was due to leave (in house)
+const daysOverdue = (o) => (o.check_out ? Math.max(0, dayjs().startOf('day').diff(dayjs(o.check_out).startOf('day'), 'day')) : null);
+
 function OutstandingTab({ d }) {
+  const [status, setStatus] = useState('checked_out');
   const [who, setWho] = useState('all');
-  const rows = d.outstanding.filter(o => who === 'all' || o.owed_by === who);
+  const counts = useMemo(() => {
+    const c = { all: d.outstanding.length, checked_out: 0, checked_in: 0, no_booking: 0 };
+    d.outstanding.forEach(o => { c[o.status] = (c[o.status] || 0) + 1; });
+    return c;
+  }, [d.outstanding]);
+  const rows = useMemo(() => d.outstanding
+    .filter(o => status === 'all' || o.status === status)
+    .filter(o => who === 'all' || o.owed_by === who)
+    .map(o => ({ ...o, days: daysOverdue(o) }))
+    .sort((a, b) => (b.days ?? -1) - (a.days ?? -1) || b.balance - a.balance), [d.outstanding, status, who]);
   const total = rows.reduce((s, o) => s + o.balance, 0);
-  const exportCsv = () => downloadCsv(`outstanding_${dayjs().format('YYYY-MM-DD')}.csv`,
-    ['Invoice', 'Booking', 'Guest', 'Phone', 'Room', 'Status', 'Check-out', 'Source', 'Owed by', 'Bill total', 'Paid', 'Balance'],
-    rows.map(o => [o.invoice_number, o.reservation_number || '', o.guest, o.phone || '', o.room, ({ checked_in: 'In house', checked_out: 'Checked out', no_booking: 'Banquet / other' })[o.status] || o.status, o.check_out || '', o.source, o.owed_by === 'ota' ? 'OTA' : 'Guest', o.grand_total, o.paid, o.balance]));
+  const exportCsv = () => downloadCsv(`outstanding_${status}_${dayjs().format('YYYY-MM-DD')}.csv`,
+    ['Invoice', 'Booking', 'Guest', 'Phone', 'Room', 'Status', 'Check-out', 'Days overdue', 'Source', 'Owed by', 'Bill total', 'Paid', 'Balance'],
+    rows.map(o => [o.invoice_number, o.reservation_number || '', o.guest, o.phone || '', o.room, STATUS_LABEL[o.status] || o.status, o.check_out || '', o.days ?? '', o.source, o.owed_by === 'ota' ? 'OTA' : 'Guest', o.grand_total, o.paid, o.balance]));
+  const overdueBadge = (o) => {
+    if (o.days == null) return <span className="text-muted">-</span>;
+    if (o.status === 'checked_in') {
+      return o.days > 0
+        ? <span className="badge bg-warning-subtle text-warning-emphasis">Stay over {o.days}d</span>
+        : <span className="text-muted small">Leaves today</span>;
+    }
+    const cls = o.days >= 7 ? 'bg-danger text-white' : o.days >= 2 ? 'bg-danger-subtle text-danger-emphasis' : 'bg-warning-subtle text-warning-emphasis';
+    return <span className={`badge ${cls}`}>{o.days === 0 ? 'Today' : `${o.days} day${o.days > 1 ? 's' : ''}`}</span>;
+  };
   return (
     <Section
       title="Bills still owing"
-      sub="As of now, whatever the date range. Guests in house and guests who have left."
+      sub="As of now, whatever the date range. Oldest first."
       onExport={exportCsv}
     >
       <div className="d-flex gap-2 px-3 pt-3 flex-wrap align-items-center">
-        {[['all', 'All'], ['guest', 'Guest to pay'], ['ota', 'OTA to pay']].map(([k, l]) => (
-          <button key={k} className={`btn btn-sm ${who === k ? 'btn-primary' : 'btn-outline-secondary'}`} onClick={() => setWho(k)}>{l}</button>
-        ))}
-        <span className="ms-auto fw-semibold">Total: {fmt(total)}</span>
+        <div className="btn-group btn-group-sm">
+          {[['checked_out', 'Checked out'], ['checked_in', 'In house'], ['no_booking', 'Banquet / other'], ['all', 'All']].map(([k, l]) => (
+            <button key={k} className={`btn ${status === k ? 'btn-primary' : 'btn-outline-secondary'}`} onClick={() => setStatus(k)}>
+              {l} <span className={`badge ms-1 ${status === k ? 'bg-light text-primary' : 'bg-secondary'}`}>{counts[k] || 0}</span>
+            </button>
+          ))}
+        </div>
+        <div className="btn-group btn-group-sm">
+          {[['all', 'Anyone'], ['guest', 'Guest to pay'], ['ota', 'OTA to pay']].map(([k, l]) => (
+            <button key={k} className={`btn ${who === k ? 'btn-dark' : 'btn-outline-secondary'}`} onClick={() => setWho(k)}>{l}</button>
+          ))}
+        </div>
+        <span className="ms-auto fw-semibold">{rows.length} bill{rows.length === 1 ? '' : 's'} · {fmt(total)}</span>
       </div>
-      {rows.length === 0 ? <Empty text="Nothing outstanding" /> : (
+      {rows.length === 0 ? <Empty text="Nothing outstanding here" /> : (
         <div className="table-responsive mt-2">
           <table className={tableCls}>
             <thead className="table-light">
-              <tr><th>Guest</th><th>Room</th><th>Status</th><th>Check-out</th><th>Source</th><th style={R}>Bill total</th><th style={R}>Paid</th><th style={R}>Balance</th></tr>
+              <tr><th>Guest</th><th>Room</th><th>Status</th><th>Check-out</th><th>Overdue</th><th>Source</th><th style={R}>Bill total</th><th style={R}>Paid</th><th style={R}>Balance</th><th></th></tr>
             </thead>
             <tbody>
               {rows.map(o => (
@@ -451,10 +486,16 @@ function OutstandingTab({ d }) {
                     {o.status === 'no_booking' && <span className="badge bg-warning-subtle text-warning-emphasis">Banquet / other</span>}
                   </td>
                   <td>{formatDate(o.check_out)}</td>
+                  <td>{overdueBadge(o)}</td>
                   <td>{o.source}{o.owed_by === 'ota' && <span className="badge bg-info-subtle text-info-emphasis ms-1">OTA pays</span>}</td>
                   <td style={R}>{fmt(o.grand_total)}</td>
                   <td style={R}>{fmt(o.paid)}</td>
                   <td style={R} className="fw-semibold text-danger">{fmt(o.balance)}</td>
+                  <td style={R}>
+                    <Link to={`/billing/${o.billing_id}/invoice`} className="btn btn-sm btn-outline-primary py-0" title="Open the bill">
+                      <i className="bi bi-receipt"></i>
+                    </Link>
+                  </td>
                 </tr>
               ))}
             </tbody>
