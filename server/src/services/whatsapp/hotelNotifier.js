@@ -1,141 +1,51 @@
-const whatsapp = require('./index');
-const templates = require('./templates/hotelMessages');
+/**
+ * Hotel events → WhatsApp messages. Each call is logged and queued by messenger.js,
+ * follows the on/off switches in Settings → WhatsApp, and never throws.
+ *
+ * Every function takes `db` (the tenant models, e.g. req.db) plus the message data.
+ */
+const { queueMessage, getSettings } = require('./messenger');
 const logger = require('../../utils/logger');
 
-const HOTEL_PHONE = process.env.HOTEL_WHATSAPP_NUMBER || '';
+const guestMessage = (type) => async ({ db, guestPhone, guestId, reservationId, billingId, userId, ...data }) => {
+  if (!guestPhone) return null;
+  return queueMessage(db, {
+    type, to: guestPhone, name: data.guestName, data, guestId, reservationId, billingId, userId,
+  });
+};
 
-/**
- * Send booking confirmation to guest via WhatsApp.
- */
-async function notifyBookingConfirmation({ guestName, guestPhone, reservationNumber, checkIn, checkOut, roomType, totalAmount }) {
-  if (!guestPhone) return;
+const notifyBookingConfirmation = guestMessage('booking_confirmation');
+const notifyCheckInReminder = guestMessage('checkin_reminder');
+const notifyCheckOutReminder = guestMessage('checkout_reminder');
+const notifyPaymentReceipt = guestMessage('payment_receipt');
+const notifyCancellation = guestMessage('cancellation');
+const notifyThankYou = guestMessage('thank_you');
+
+/** Numbers that get staff alerts: Settings → WhatsApp → staff numbers, else HOTEL_WHATSAPP_NUMBER. */
+async function staffNumbers(db) {
   try {
-    const msg = templates.bookingConfirmation({
-      guestName, reservationNumber, checkIn, checkOut, roomType,
-      totalAmount, hotelPhone: HOTEL_PHONE,
-    });
-    await whatsapp.sendTextMessage(guestPhone, msg);
+    const s = await getSettings(db);
+    if (s.staff_numbers.length) return s.staff_numbers;
   } catch (err) {
-    logger.error('WhatsApp booking confirmation failed:', err.message);
+    logger.warn(`WhatsApp staff numbers unavailable: ${err.message}`);
+  }
+  return process.env.HOTEL_WHATSAPP_NUMBER ? [process.env.HOTEL_WHATSAPP_NUMBER] : [];
+}
+
+async function notifyStaffOtaBooking({ db, reservationId, ...data }) {
+  for (const to of await staffNumbers(db)) {
+    await queueMessage(db, { type: 'ota_booking_staff', to, name: 'Front desk', data, reservationId });
   }
 }
 
-/**
- * Send check-in reminder to guest (call this morning of check-in).
- */
-async function notifyCheckInReminder({ guestName, guestPhone, reservationNumber, checkIn, roomNumber }) {
-  if (!guestPhone) return;
-  try {
-    const msg = templates.checkInReminder({ guestName, reservationNumber, checkIn, roomNumber });
-    await whatsapp.sendTextMessage(guestPhone, msg);
-  } catch (err) {
-    logger.error('WhatsApp check-in reminder failed:', err.message);
-  }
-}
-
-/**
- * Send check-out reminder to guest (call morning of check-out).
- */
-async function notifyCheckOutReminder({ guestName, guestPhone, reservationNumber, checkOut, roomNumber, dueTime }) {
-  if (!guestPhone) return;
-  try {
-    const msg = templates.checkOutReminder({ guestName, reservationNumber, checkOut, roomNumber, dueTime });
-    await whatsapp.sendTextMessage(guestPhone, msg);
-  } catch (err) {
-    logger.error('WhatsApp check-out reminder failed:', err.message);
-  }
-}
-
-/**
- * Send payment receipt to guest.
- */
-async function notifyPaymentReceipt({ guestName, guestPhone, invoiceNumber, amount, paymentMethod, balanceDue }) {
-  if (!guestPhone) return;
-  try {
-    const msg = templates.paymentReceipt({ guestName, invoiceNumber, amount, paymentMethod, balanceDue });
-    await whatsapp.sendTextMessage(guestPhone, msg);
-  } catch (err) {
-    logger.error('WhatsApp payment receipt failed:', err.message);
-  }
-}
-
-/**
- * Send cancellation notice to guest.
- */
-async function notifyCancellation({ guestName, guestPhone, reservationNumber, checkIn, checkOut, reason }) {
-  if (!guestPhone) return;
-  try {
-    const msg = templates.cancellationNotice({ guestName, reservationNumber, checkIn, checkOut, reason });
-    await whatsapp.sendTextMessage(guestPhone, msg);
-  } catch (err) {
-    logger.error('WhatsApp cancellation notice failed:', err.message);
-  }
-}
-
-/**
- * Alert hotel staff about a new OTA booking.
- */
-async function notifyStaffOtaBooking({ reservationNumber, guestName, channelName, checkIn, checkOut, roomNumber, totalAmount }) {
-  if (!HOTEL_PHONE) return;
-  try {
-    const msg = templates.otaBookingStaffAlert({
-      reservationNumber, guestName, channelName, checkIn, checkOut, roomNumber, totalAmount,
-    });
-    await whatsapp.sendTextMessage(HOTEL_PHONE, msg);
-  } catch (err) {
-    logger.error('WhatsApp staff OTA alert failed:', err.message);
-  }
-}
-
-/**
- * Send thank-you message after checkout.
- */
-async function notifyThankYou({ guestName, guestPhone, reservationNumber }) {
-  if (!guestPhone) return;
-  try {
-    const msg = templates.thankYouAfterCheckout({ guestName, reservationNumber });
-    await whatsapp.sendTextMessage(guestPhone, msg);
-  } catch (err) {
-    logger.error('WhatsApp thank-you failed:', err.message);
-  }
-}
-
-/**
- * Alert housekeeping staff.
- */
-async function notifyHousekeeping({ staffPhone, roomNumber, taskType, priority, notes }) {
-  if (!staffPhone) return;
-  try {
-    const msg = templates.housekeepingAlert({ roomNumber, taskType, priority, notes });
-    await whatsapp.sendTextMessage(staffPhone, msg);
-  } catch (err) {
-    logger.error('WhatsApp housekeeping alert failed:', err.message);
-  }
-}
-
-/**
- * Send shift handover report to management WhatsApp.
- */
-async function notifyShiftHandover({
-  managementPhones, outgoingStaffName, incomingStaffName, shiftDate, shift,
-  cashInHand, totalCollections, pendingCheckouts, pendingCheckins,
-  occupiedRooms, totalRooms, outstandingBills, outstandingAmount,
-  tasksPending, notes,
-}) {
-  const phones = managementPhones || (HOTEL_PHONE ? [HOTEL_PHONE] : []);
-  if (phones.length === 0) return;
-  try {
-    const msg = templates.shiftHandoverReport({
-      outgoingStaffName, incomingStaffName, shiftDate, shift,
-      cashInHand, totalCollections, pendingCheckouts, pendingCheckins,
-      occupiedRooms, totalRooms, outstandingBills, outstandingAmount,
-      tasksPending, notes,
-    });
-    for (const phone of phones) {
-      await whatsapp.sendTextMessage(phone, msg);
-    }
-  } catch (err) {
-    logger.error('WhatsApp shift handover report failed:', err.message);
+async function notifyShiftHandover({ db, managementPhones, ...data }) {
+  const phones = managementPhones?.length ? managementPhones : await staffNumbers(db);
+  const seen = new Set();
+  for (const to of phones) {
+    const key = String(to).replace(/\D/g, '').slice(-10);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    await queueMessage(db, { type: 'shift_handover', to, name: 'Management', data });
   }
 }
 
@@ -147,6 +57,5 @@ module.exports = {
   notifyCancellation,
   notifyStaffOtaBooking,
   notifyThankYou,
-  notifyHousekeeping,
   notifyShiftHandover,
 };

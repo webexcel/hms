@@ -28,6 +28,7 @@ import CashLedgerPage from '../pages/CashLedgerPage';
 import HrCashLedgerPage from '../pages/HrCashLedgerPage';
 import RoomActivityPage from '../pages/RoomActivityPage';
 import BanquetPage from '../pages/BanquetPage';
+import WhatsAppPage from '../pages/WhatsAppPage';
 
 const R = ['admin', 'manager', 'front_desk'];
 const ALL = ['admin', 'manager', 'front_desk', 'housekeeping', 'restaurant', 'staff'];
@@ -106,6 +107,9 @@ export default function AppRoutes() {
         } />
         <Route path="room-activity" element={
           <ProtectedRoute roles={['admin', 'manager', 'front_desk']}><RoomActivityPage /></ProtectedRoute>
+        } />
+        <Route path="whatsapp" element={
+          <ProtectedRoute roles={['admin', 'manager', 'front_desk']}><WhatsAppPage /></ProtectedRoute>
         } />
         <Route path="settings" element={
           <ProtectedRoute roles={['admin']}><SettingsPage /></ProtectedRoute>

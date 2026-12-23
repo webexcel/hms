@@ -407,6 +407,11 @@ const recordPayment = async (req, res, next) => {
       Guest.findByPk(billing.guest_id).then((guest) => {
         if (guest?.phone) {
           waNotifier.notifyPaymentReceipt({
+            db: req.db,
+            guestId: guest.id,
+            reservationId: billing.reservation_id,
+            billingId: billing.id,
+            userId: req.user?.id,
             guestName: `${guest.first_name} ${guest.last_name}`,
             guestPhone: guest.phone,
             invoiceNumber: billing.invoice_number,
@@ -1140,6 +1145,10 @@ const recordGroupPayment = async (req, res, next) => {
       Guest.findByPk(primary.guest_id).then((guest) => {
         if (guest?.phone) {
           waNotifier.notifyPaymentReceipt({
+            db: req.db,
+            guestId: guest.id,
+            reservationId: primary.id,
+            userId: req.user?.id,
             guestName: `${guest.first_name} ${guest.last_name}`,
             guestPhone: guest.phone,
             invoiceNumber: `Group ${groupId}`,

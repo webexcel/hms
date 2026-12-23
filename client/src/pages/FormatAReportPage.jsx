@@ -14,12 +14,19 @@ const EXPENSE_CATEGORIES = [
   'Wages', 'Stationery', 'Repairs', 'Misc',
 ];
 const EMPTY_FO_EXPENSE = { category: 'Misc', description: '', amount: '', paid_to: '' };
+const RECEIPT_SOURCES = ['MakeMyTrip', 'Goibibo', 'Booking.com', 'Agoda', 'Other OTA', 'Other'];
+const RECEIPT_MODES = [
+  { value: 'cash', label: 'Cash' }, { value: 'upi', label: 'UPI' },
+  { value: 'card', label: 'Card' }, { value: 'bank_transfer', label: 'Bank' },
+];
+const EMPTY_RECEIPT = { source: 'MakeMyTrip', amount: '', payment_method: 'cash', received_from: '', notes: '' };
 
 const INITIAL_FORM = {
   opening_balance: '',
   room_advance: '',
   restaurant_bills: '',
   checkout_balance: '',
+  other_receipts: '',
   given_to_hr: '',
   fo_expenses: '',
   gpay_received: '',
@@ -95,18 +102,22 @@ export default function FormatAReportPage() {
       const upiTotal = (byMethod.upi || 0) - (refMethod.upi || 0);
       const cardTotal = (byMethod.card || 0) - (refMethod.card || 0);
       const bankTotal = (byMethod.bank_transfer || 0) - (refMethod.bank_transfer || 0);
+      // Other money received (OTA cash, misc): cash goes to Cash In, the rest to Digital
+      const other = report.other_receipts_by_method || {};
+      setOtherList(report.other_receipts || []);
       setForm(prev => ({
         ...prev,
         opening_balance: String(report.previous_closing_balance || ''),
         room_advance: String(cashAdvance || ''),
         restaurant_bills: String(cashRestaurant || ''),
         checkout_balance: String(cashCheckout || ''),
+        other_receipts: String(other.cash || ''),
         refunded: String(cashRefund || ''),
         given_to_hr: String(report.total_hr_handover || ''),
         fo_expenses: String(report.total_fo_expenses || ''),
-        gpay_received: String(upiTotal || ''),
-        cc_received: String(cardTotal || ''),
-        deposited_in_bank: String(bankTotal || ''),
+        gpay_received: String(Math.round((upiTotal + (other.upi || 0)) * 100) / 100 || ''),
+        cc_received: String(Math.round((cardTotal + (other.card || 0)) * 100) / 100 || ''),
+        deposited_in_bank: String(Math.round((bankTotal + (other.bank_transfer || 0)) * 100) / 100 || ''),
       }));
     }
   }, [report]);
@@ -118,7 +129,7 @@ export default function FormatAReportPage() {
   const num = (v) => parseFloat(v) || 0;
 
   // Cash Payment (Money In) — only cash transactions + opening balance
-  const totalIn = Math.round((num(form.opening_balance) + num(form.room_advance) + num(form.restaurant_bills) + num(form.checkout_balance)) * 100) / 100;
+  const totalIn = Math.round((num(form.opening_balance) + num(form.room_advance) + num(form.restaurant_bills) + num(form.checkout_balance) + num(form.other_receipts)) * 100) / 100;
   // Digital Transactions — informational, not part of cash closing
   const totalDigital = Math.round((num(form.gpay_received) + num(form.cc_received) + num(form.deposited_in_bank)) * 100) / 100;
   // Cash Out — HR + expenses paid by FO + refunds
@@ -134,6 +145,39 @@ export default function FormatAReportPage() {
   const [foExpenseForm, setFoExpenseForm] = useState(EMPTY_FO_EXPENSE);
   const [showFoExpenseForm, setShowFoExpenseForm] = useState(false);
   const [foExpenseSubmitting, setFoExpenseSubmitting] = useState(false);
+  const [otherList, setOtherList] = useState([]);
+  const [otherForm, setOtherForm] = useState(EMPTY_RECEIPT);
+  const [showOtherForm, setShowOtherForm] = useState(false);
+  const [otherSubmitting, setOtherSubmitting] = useState(false);
+
+  // Money received that is not a guest bill — cash from an OTA, misc income
+  const handleAddOther = async () => {
+    if (!(parseFloat(otherForm.amount) > 0)) { alert('Enter the amount received'); return; }
+    if (otherForm.source === 'Other' && !otherForm.notes.trim() && !otherForm.received_from.trim()) {
+      alert('Write what the money is for'); return;
+    }
+    try {
+      setOtherSubmitting(true);
+      await api.post('/shift-handover/other-receipt', { ...otherForm, shift_date: date, shift });
+      setOtherForm(EMPTY_RECEIPT);
+      setShowOtherForm(false);
+      fetchReport(date);
+    } catch (err) {
+      alert(err.response?.data?.message || 'Failed to record');
+    } finally {
+      setOtherSubmitting(false);
+    }
+  };
+
+  const handleDeleteOther = async (id) => {
+    if (!window.confirm('Remove this money-received entry?')) return;
+    try {
+      await api.del(`/shift-handover/other-receipt/${id}`);
+      fetchReport(date);
+    } catch (err) {
+      alert(err.response?.data?.message || 'Failed to delete');
+    }
+  };
 
   // Expense paid from Front Office cash — reduces FO cash and also appears in HR's Format B
   const handleAddFoExpense = async () => {
@@ -215,6 +259,7 @@ export default function FormatAReportPage() {
           room_advance: num(form.room_advance),
           restaurant_bills: num(form.restaurant_bills),
           checkout_balance: num(form.checkout_balance),
+          other_receipts: num(form.other_receipts),
           given_to_hr: num(form.given_to_hr),
           fo_expenses: num(form.fo_expenses),
           gpay_received: num(form.gpay_received),
@@ -358,6 +403,71 @@ export default function FormatAReportPage() {
                         onChange={isBackfill ? (e => updateField('restaurant_bills', e.target.value)) : undefined} />
                     </td>
                   </tr>
+                  <tr>
+                    <td style={{ fontWeight: 600 }}>
+                      Other Cash Received <span style={{ fontSize: 10, color: '#16a34a' }}>(OTA / misc)</span>
+                      <button type="button" className="d-print-none" style={{ marginLeft: 8, background: 'none', border: '1px solid #d1d5db', borderRadius: 4, fontSize: 10, padding: '1px 6px', cursor: 'pointer', color: '#2563eb' }}
+                        onClick={() => setShowOtherForm(!showOtherForm)}>
+                        <i className="bi bi-plus"></i> Add
+                      </button>
+                    </td>
+                    <td>
+                      <input type="number" className="fa-input" placeholder="0" readOnly={!isBackfill}
+                        style={{ background: '#f0fdf4', fontWeight: 600 }}
+                        value={form.other_receipts}
+                        onChange={isBackfill ? (e => updateField('other_receipts', e.target.value)) : undefined} />
+                    </td>
+                  </tr>
+                  {otherList.map((o) => (
+                    <tr key={`or-${o.id}`} style={{ fontSize: 11, color: '#64748b' }}>
+                      <td style={{ paddingLeft: 20 }}>
+                        → {o.source}{o.received_from ? ` · ${o.received_from}` : ''}{o.notes ? ` · ${o.notes}` : ''}
+                        {o.payment_method !== 'cash' && (
+                          <span style={{ marginLeft: 4, color: '#2563eb' }}>({RECEIPT_MODES.find(m => m.value === o.payment_method)?.label} — in Digital)</span>
+                        )}
+                        <button className="d-print-none" style={{ marginLeft: 6, background: 'none', border: 'none', color: '#dc2626', cursor: 'pointer', fontSize: 10 }}
+                          title="Remove" onClick={() => handleDeleteOther(o.id)}>
+                          <i className="bi bi-x"></i>
+                        </button>
+                      </td>
+                      <td style={{ textAlign: 'right', paddingRight: 12 }}>{formatCurrency(parseFloat(o.amount))}</td>
+                    </tr>
+                  ))}
+                  {showOtherForm && (
+                    <tr className="d-print-none">
+                      <td colSpan={2} style={{ padding: '8px 10px' }}>
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                          <div style={{ display: 'flex', gap: 6 }}>
+                            <select style={{ flex: 1, padding: '4px 6px', borderRadius: 4, border: '1px solid #d1d5db', fontSize: 12 }}
+                              value={otherForm.source} onChange={e => setOtherForm(p => ({ ...p, source: e.target.value }))}>
+                              {RECEIPT_SOURCES.map(s => <option key={s} value={s}>{s}</option>)}
+                            </select>
+                            <input type="number" placeholder="Amount *" style={{ width: 110, padding: '4px 8px', borderRadius: 4, border: '1px solid #d1d5db', fontSize: 12 }}
+                              value={otherForm.amount} onChange={e => setOtherForm(p => ({ ...p, amount: e.target.value }))} autoFocus />
+                            <select style={{ width: 80, padding: '4px 6px', borderRadius: 4, border: '1px solid #d1d5db', fontSize: 12 }}
+                              value={otherForm.payment_method} onChange={e => setOtherForm(p => ({ ...p, payment_method: e.target.value }))}>
+                              {RECEIPT_MODES.map(m => <option key={m.value} value={m.value}>{m.label}</option>)}
+                            </select>
+                          </div>
+                          <input type="text" placeholder="Received from (person / agent)" maxLength={100} style={{ padding: '4px 8px', borderRadius: 4, border: '1px solid #d1d5db', fontSize: 12 }}
+                            value={otherForm.received_from} onChange={e => setOtherForm(p => ({ ...p, received_from: e.target.value }))} />
+                          <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                            <input type="text" placeholder={otherForm.source === 'Other' ? 'What is it for? *' : 'Note (booking ID, reference)'} maxLength={255}
+                              style={{ flex: 1, padding: '4px 8px', borderRadius: 4, border: '1px solid #d1d5db', fontSize: 12 }}
+                              value={otherForm.notes} onChange={e => setOtherForm(p => ({ ...p, notes: e.target.value }))} />
+                            <button style={{ background: '#2563eb', color: '#fff', border: 'none', borderRadius: 4, padding: '4px 14px', fontSize: 11, cursor: 'pointer' }}
+                              onClick={handleAddOther} disabled={otherSubmitting}>
+                              {otherSubmitting ? '...' : 'Save'}
+                            </button>
+                            <button style={{ background: 'none', border: 'none', color: '#94a3b8', cursor: 'pointer', fontSize: 14 }}
+                              onClick={() => setShowOtherForm(false)}>
+                              <i className="bi bi-x"></i>
+                            </button>
+                          </div>
+                        </div>
+                      </td>
+                    </tr>
+                  )}
                   <tr className="fa-total-row" style={{ background: '#ecfdf5' }}>
                     <td style={{ fontWeight: 700, fontSize: 14 }}>Total Cash In</td>
                     <td style={{ fontWeight: 700, fontSize: 14, textAlign: 'right', paddingRight: 12 }}>
@@ -755,7 +865,7 @@ export default function FormatAReportPage() {
             {(() => {
               let td = {};
               try { td = typeof viewingReport.tasks_pending === 'string' ? JSON.parse(viewingReport.tasks_pending) : (viewingReport.tasks_pending || {}); } catch {}
-              const vTotalIn = (parseFloat(td.opening_balance) || 0) + (parseFloat(td.room_advance) || 0) + (parseFloat(td.restaurant_bills) || 0) + (parseFloat(td.checkout_balance) || 0);
+              const vTotalIn = (parseFloat(td.opening_balance) || 0) + (parseFloat(td.room_advance) || 0) + (parseFloat(td.restaurant_bills) || 0) + (parseFloat(td.checkout_balance) || 0) + (parseFloat(td.other_receipts) || 0);
               const vTotalOut = (parseFloat(td.given_to_hr) || 0) + (parseFloat(td.fo_expenses) || 0) + (parseFloat(td.gpay_received) || 0) + (parseFloat(td.cc_received) || 0) + (parseFloat(td.refunded) || 0) + (parseFloat(td.deposited_in_bank) || 0);
               const vClosing = parseFloat(viewingReport.cash_in_hand) || 0;
               return (
@@ -771,6 +881,9 @@ export default function FormatAReportPage() {
                           <tr><td style={{ fontWeight: 600 }}>Room Advance</td><td style={{ textAlign: 'right', fontWeight: 600 }}>{formatCurrency(td.room_advance || 0)}</td></tr>
                           <tr><td style={{ fontWeight: 600 }}>Restaurant Bills</td><td style={{ textAlign: 'right', fontWeight: 600 }}>{formatCurrency(td.restaurant_bills || 0)}</td></tr>
                           <tr><td style={{ fontWeight: 600 }}>Check-out Balance</td><td style={{ textAlign: 'right', fontWeight: 600 }}>{formatCurrency(td.checkout_balance || 0)}</td></tr>
+                          {parseFloat(td.other_receipts) > 0 && (
+                            <tr><td style={{ fontWeight: 600 }}>Other Cash Received</td><td style={{ textAlign: 'right', fontWeight: 600 }}>{formatCurrency(td.other_receipts)}</td></tr>
+                          )}
                           <tr style={{ background: '#ecfdf5' }}><td style={{ fontWeight: 700 }}>Total In</td><td style={{ textAlign: 'right', fontWeight: 700 }}>{formatCurrency(vTotalIn)}</td></tr>
                         </tbody>
                       </table>

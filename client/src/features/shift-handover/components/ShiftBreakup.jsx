@@ -15,6 +15,7 @@ const KINDS = {
   banquet_advance: { label: 'Banquet Advance', color: '#ca8a04' },
   banquet_payment: { label: 'Banquet Payment', color: '#a16207' },
   restaurant: { label: 'Restaurant (walk-in)', color: '#059669' },
+  other: { label: 'Other Received (OTA / misc)', color: '#0284c7' },
   refund: { label: 'Refund', color: '#dc2626', out: true },
   hr: { label: 'Given to HR', color: '#d97706', out: true },
   expense: { label: 'FO Expense', color: '#7c3aed', out: true },
@@ -45,6 +46,9 @@ export default function ShiftBreakup({ report, openingBalance = 0 }) {
     })),
     ...(report.restaurant_orders || []).map(o => ({
       kind: 'restaurant', at: o.at, who: 'Walk-in', ref: o.order_number, mode: o.mode, amount: o.amount,
+    })),
+    ...(report.other_receipts || []).map(o => ({
+      kind: 'other', at: o.created_at || o.createdAt, who: [o.source, o.received_from].filter(Boolean).join(' · '), note: o.notes, mode: o.payment_method || 'cash', amount: parseFloat(o.amount) || 0,
     })),
     ...(report.hr_handovers || []).map(h => ({
       kind: 'hr', at: h.created_at || h.createdAt, who: h.given_to, note: h.notes, mode: 'cash', amount: parseFloat(h.amount) || 0,

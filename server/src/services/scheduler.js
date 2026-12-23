@@ -198,6 +198,9 @@ function startScheduler() {
         for (const res of arrivals) {
           if (res.guest?.phone) {
             await waNotifier.notifyCheckInReminder({
+              db,
+              guestId: res.guest_id,
+              reservationId: res.id,
               guestName: `${res.guest.first_name} ${res.guest.last_name}`,
               guestPhone: res.guest.phone,
               reservationNumber: res.reservation_number,
@@ -235,6 +238,9 @@ function startScheduler() {
         for (const res of departures) {
           if (res.guest?.phone) {
             await waNotifier.notifyCheckOutReminder({
+              db,
+              guestId: res.guest_id,
+              reservationId: res.id,
               guestName: `${res.guest.first_name} ${res.guest.last_name}`,
               guestPhone: res.guest.phone,
               reservationNumber: res.reservation_number,

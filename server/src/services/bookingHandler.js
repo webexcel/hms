@@ -161,6 +161,8 @@ async function processOtaBooking(db, webhookEvent) {
 
     // WhatsApp: alert staff + confirm to guest
     waNotifier.notifyStaffOtaBooking({
+      db,
+      reservationId: reservation.id,
       reservationNumber: reservation.reservation_number,
       guestName: `${guest.first_name} ${guest.last_name}`,
       channelName: channel.name,
@@ -172,6 +174,9 @@ async function processOtaBooking(db, webhookEvent) {
 
     if (guest.phone) {
       waNotifier.notifyBookingConfirmation({
+        db,
+        guestId: guest.id,
+        reservationId: reservation.id,
         guestName: `${guest.first_name} ${guest.last_name}`,
         guestPhone: guest.phone,
         reservationNumber: reservation.reservation_number,

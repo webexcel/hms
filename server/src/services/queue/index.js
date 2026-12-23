@@ -25,6 +25,7 @@ let availabilitySyncQueue = null;
 let rateSyncQueue = null;
 let bookingNotificationQueue = null;
 let webhookProcessQueue = null;
+let whatsappQueue = null;
 let redisAvailable = false;
 
 function checkRedis() {
@@ -42,8 +43,9 @@ function createQueues() {
   rateSyncQueue = new Bull('rate-sync', defaultOpts);
   bookingNotificationQueue = new Bull('booking-notification', defaultOpts);
   webhookProcessQueue = new Bull('ota-webhook-process', defaultOpts);
+  whatsappQueue = new Bull('whatsapp-send', defaultOpts);
 
-  const queues = [availabilitySyncQueue, rateSyncQueue, bookingNotificationQueue, webhookProcessQueue];
+  const queues = [availabilitySyncQueue, rateSyncQueue, bookingNotificationQueue, webhookProcessQueue, whatsappQueue];
   queues.forEach((q) => {
     q.on('error', (err) => logger.error(`Queue ${q.name} error:`, err.message));
     q.on('failed', (job, err) => logger.error(`Job ${job.id} in ${q.name} failed:`, err.message));
@@ -67,11 +69,13 @@ async function initQueues() {
     const rateSyncProcessor = require('./processors/rateSync');
     const bookingNotifProcessor = require('./processors/bookingNotification');
     const webhookProcessor = require('./processors/webhookProcessor');
+    const whatsappProcessor = require('./processors/whatsappSend');
 
     availabilitySyncQueue.process(5, availabilityProcessor);
     rateSyncQueue.process(3, rateSyncProcessor);
     bookingNotificationQueue.process(5, bookingNotifProcessor);
     webhookProcessQueue.process(3, webhookProcessor);
+    whatsappQueue.process(3, whatsappProcessor);
 
     logger.info('Job queues initialized.');
   } catch (err) {
@@ -92,6 +96,7 @@ module.exports = {
   get rateSyncQueue() { return rateSyncQueue; },
   get bookingNotificationQueue() { return bookingNotificationQueue; },
   get webhookProcessQueue() { return webhookProcessQueue; },
+  get whatsappQueue() { return whatsappQueue; },
   get redisAvailable() { return redisAvailable; },
   initQueues,
 };

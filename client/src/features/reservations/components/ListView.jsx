@@ -7,6 +7,7 @@ import { useAuth } from '../../../context/AuthContext';
 import MoveAdvanceModal from './MoveAdvanceModal';
 import ChangeOccupancyPanel from './ChangeOccupancyPanel';
 import { Modal } from 'react-bootstrap';
+import SendWhatsAppButton from '../../whatsapp/SendWhatsAppButton';
 
 const METHOD_LABELS = { cash: 'Cash', upi: 'UPI', card: 'Card', bank_transfer: 'Bank' };
 
@@ -249,6 +250,14 @@ export default function ListView({ reservations, loading, actionLoading, onActio
                   >
                     <i className="bi bi-arrow-counterclockwise"></i>
                   </button>
+                )}
+                {['pending', 'confirmed', 'checked_in'].includes(res.status) && (
+                  <SendWhatsAppButton
+                    type="booking_confirmation"
+                    reservationId={res.id}
+                    phone={res.guest?.phone}
+                    guestName={guestName}
+                  />
                 )}
                 {(res.status === 'pending' || res.status === 'confirmed') && (
                   <button

@@ -20,6 +20,7 @@ const PAGE_TITLES = {
   '/reports': 'Reports',
   '/shift-handover': 'Shift Handover',
   '/settings': 'Settings',
+  '/whatsapp': 'WhatsApp',
 };
 
 export default function TopHeader() {

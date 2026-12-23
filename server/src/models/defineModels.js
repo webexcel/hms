@@ -1390,6 +1390,25 @@ function defineTenantModels(sequelize) {
     tableName: 'hr_handovers',
   });
 
+  // ─── OtherReceipt ───────────────────────────────────────────────────
+  // Money the front desk receives that is not a guest bill: cash from an OTA, commission, misc.
+  const OtherReceipt = sequelize.define('OtherReceipt', {
+    id: { type: DataTypes.INTEGER, primaryKey: true, autoIncrement: true },
+    amount: { type: DataTypes.DECIMAL(12, 2), allowNull: false },
+    source: { type: DataTypes.STRING(50), allowNull: false, comment: 'MakeMyTrip, Goibibo, Booking.com, Agoda, Other OTA, Other' },
+    received_from: { type: DataTypes.STRING(100), allowNull: true },
+    notes: { type: DataTypes.STRING(255), allowNull: true },
+    payment_method: { type: DataTypes.ENUM('cash', 'upi', 'card', 'bank_transfer'), defaultValue: 'cash' },
+    shift_date: { type: DataTypes.DATEONLY, allowNull: false },
+    shift: { type: DataTypes.ENUM('morning', 'afternoon', 'night', 'shift_1', 'shift_2'), allowNull: true },
+    created_by: { type: DataTypes.INTEGER, allowNull: true },
+    shift_handover_id: { type: DataTypes.INTEGER, allowNull: true },
+    // Set when this is an OTA payout received at the desk: the OTA payment rows it pays for
+    ota_payment_ids: { type: DataTypes.JSON, allowNull: true },
+  }, {
+    tableName: 'other_receipts',
+  });
+
   // ─── CheckoutHistory (standalone) ───────────────────────────────────
   const CheckoutHistory = sequelize.define('CheckoutHistory', {
     id: { type: DataTypes.INTEGER, primaryKey: true, autoIncrement: true },
@@ -1491,6 +1510,43 @@ function defineTenantModels(sequelize) {
       { unique: true, fields: ['report_number'], name: 'shift_handovers_report_number_unique' },
     ],
   });
+
+  // ─── WhatsAppMessage ───────────────────────────────────────────────
+  // One row per WhatsApp message the hotel sends: what, to whom, and what happened.
+  const WhatsAppMessage = sequelize.define('WhatsAppMessage', {
+    id: { type: DataTypes.INTEGER, primaryKey: true, autoIncrement: true },
+    message_type: { type: DataTypes.STRING(40), allowNull: false },
+    recipient_phone: { type: DataTypes.STRING(20), allowNull: false },
+    recipient_name: { type: DataTypes.STRING(150), allowNull: true },
+    guest_id: { type: DataTypes.INTEGER, allowNull: true },
+    reservation_id: { type: DataTypes.INTEGER, allowNull: true },
+    billing_id: { type: DataTypes.INTEGER, allowNull: true },
+    // Data the message was built from, so it can be resent as template or text
+    data: { type: DataTypes.JSON, allowNull: true },
+    template_name: { type: DataTypes.STRING(100), allowNull: true },
+    body: { type: DataTypes.TEXT, allowNull: true },
+    status: {
+      type: DataTypes.ENUM('queued', 'sent', 'delivered', 'read', 'failed'),
+      defaultValue: 'queued',
+    },
+    wa_message_id: { type: DataTypes.STRING(120), allowNull: true },
+    error: { type: DataTypes.TEXT, allowNull: true },
+    attempts: { type: DataTypes.INTEGER, defaultValue: 0 },
+    sent_at: { type: DataTypes.DATE, allowNull: true },
+    trigger: { type: DataTypes.STRING(20), defaultValue: 'auto' }, // auto | manual | resend | test
+    created_by: { type: DataTypes.INTEGER, allowNull: true },
+  }, {
+    tableName: 'whatsapp_messages',
+    indexes: [
+      { fields: ['status'] },
+      { fields: ['message_type'] },
+      { fields: ['reservation_id'] },
+      { fields: ['wa_message_id'] },
+      { fields: ['created_at'] },
+    ],
+  });
+  WhatsAppMessage.belongsTo(Reservation, { foreignKey: 'reservation_id', as: 'reservation', constraints: false });
+  WhatsAppMessage.belongsTo(User, { foreignKey: 'created_by', as: 'creator', constraints: false });
 
   // ─── HotelSetting ─────────────────────────────────────────────────
   const HotelSetting = sequelize.define('HotelSetting', {
@@ -2207,6 +2263,7 @@ function defineTenantModels(sequelize) {
     Promotion,
     ShiftHandover,
     HrHandover,
+    OtherReceipt,
     ExpenseReport,
     ExpenseEntry,
     GpayTransfer,
@@ -2214,6 +2271,7 @@ function defineTenantModels(sequelize) {
     BankDeposit,
     CheckoutHistory,
     HotelSetting,
+    WhatsAppMessage,
     AuditLog,
     RefreshToken,
     OtaChannel,

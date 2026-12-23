@@ -134,12 +134,23 @@ const list = async (req, res, next) => {
 // body: { received_on, reference, notes, items: [{ billing_id, payout, commission }] }
 const settle = async (req, res, next) => {
   try {
-    const { sequelize, Billing, Payment, Reservation, AuditLog } = req.db;
+    const { sequelize, Billing, Payment, Reservation, AuditLog, OtherReceipt } = req.db;
     const { received_on, reference, notes } = req.body;
     const items = Array.isArray(req.body.items) ? req.body.items : [];
     if (!items.length) return res.status(400).json({ message: 'Select at least one booking' });
     const day = received_on ? dayjs(received_on) : dayjs();
     if (!day.isValid() || day.isAfter(dayjs(), 'day')) return res.status(400).json({ message: 'Received date cannot be in the future' });
+    // 'bank' = transferred to the hotel's account (not front-desk money);
+    // cash/upi/card = handed over at the front desk, so it also goes into the open shift
+    const receivedAs = ['cash', 'upi', 'card'].includes(req.body.received_as) ? req.body.received_as : 'bank';
+    const atDesk = receivedAs !== 'bank';
+    if (!atDesk && !['admin', 'manager'].includes(req.user?.role)) {
+      return res.status(403).json({ message: 'Only a manager can record a bank-transfer payout. At the desk, choose Cash or UPI.' });
+    }
+    if (atDesk && !day.isSame(dayjs(), 'day')) {
+      return res.status(400).json({ message: 'Money received at the front desk goes into today\'s shift — set Received on to today' });
+    }
+    const deskPayouts = {}; // OTA name → { amount, payment_ids, bookings }
 
     const done = [];
     await sequelize.transaction(async (t) => {
@@ -184,15 +195,38 @@ const settle = async (req, res, next) => {
         const commissionNew = Math.min(commission, newMoney);
         await addRow(commissionNew, `OTA commission - ${name}${notes ? ` | ${notes}` : ''}`, { settlement_status: 'na' });
         newMoney = r2(newMoney - commissionNew);
-        await addRow(newMoney, `OTA payout - ${name}${notes ? ` | ${notes}` : ''}`, {
+        await addRow(newMoney, `OTA payout - ${name}${atDesk ? ` (${receivedAs} at desk)` : ''}${notes ? ` | ${notes}` : ''}`, {
           settlement_status: 'settled', settlement_date: day.format('YYYY-MM-DD'), transaction_ref: reference || null,
         });
+
+        if (atDesk && payout > 0) {
+          // The payout part: settled OTA-held rows plus the new payout row (commission is not cash)
+          const payoutIds = [...pendingRows.map(p => p.id), ...created.filter(p => p.settlement_status === 'settled').map(p => p.id)];
+          const d = deskPayouts[name] || (deskPayouts[name] = { amount: 0, payment_ids: [], bookings: [] });
+          d.amount = r2(d.amount + payout);
+          d.payment_ids.push(...payoutIds);
+          d.bookings.push(reservation.reservation_number);
+        }
 
         const added = created.reduce((s, p) => s + (parseFloat(p.amount) || 0), 0);
         const paid = r2((parseFloat(billing.paid_amount) || 0) + added);
         const grand = r2(billing.grand_total);
         await billing.update({ paid_amount: paid, balance_due: r2(grand - paid), payment_status: derivePaymentStatus(paid, grand) }, { transaction: t });
         done.push({ reservation: reservation.reservation_number, ota: name, payout, commission, payment_ids: created.map(p => p.id) });
+      }
+
+      // Cash/UPI handed over at the desk: count it in the open shift (Format A → Other Cash Received)
+      for (const [name, d] of Object.entries(deskPayouts)) {
+        await OtherReceipt.create({
+          amount: d.amount,
+          source: name.slice(0, 50),
+          received_from: String(req.body.received_from || '').trim().slice(0, 100) || null,
+          notes: [`Payout for ${d.bookings.join(', ')}`, reference, notes].filter(Boolean).join(' | ').slice(0, 255),
+          payment_method: receivedAs,
+          shift_date: dayjs().format('YYYY-MM-DD'),
+          created_by: req.user?.id || null,
+          ota_payment_ids: d.payment_ids,
+        }, { transaction: t });
       }
     });
 
@@ -203,7 +237,8 @@ const settle = async (req, res, next) => {
       }).catch(() => {}));
     }
     const totalPayout = r2(done.reduce((s, d) => s + d.payout, 0));
-    res.json({ message: `Payout ₹${totalPayout} recorded for ${done.length} booking(s)`, settled: done });
+    const deskNote = atDesk ? ` — ₹${totalPayout} added to this shift's cash report (${receivedAs.toUpperCase()})` : '';
+    res.json({ message: `Payout ₹${totalPayout} recorded for ${done.length} booking(s)${deskNote}`, settled: done, received_as: receivedAs });
   } catch (error) {
     if (error.status) return res.status(error.status).json({ message: error.message });
     next(error);
@@ -213,10 +248,29 @@ const settle = async (req, res, next) => {
 // DELETE /ota/payments/:paymentId — undo a payout / commission entered by mistake
 const removePayment = async (req, res, next) => {
   try {
-    const { sequelize, Billing, Payment, AuditLog } = req.db;
+    const { sequelize, Billing, Payment, AuditLog, OtherReceipt } = req.db;
     const p = await Payment.findByPk(req.params.paymentId);
     if (!p || p.payment_method !== 'ota_collected') return res.status(404).json({ message: 'OTA payment not found' });
+
+    // Was this payout handed over at the desk? Then its cash sits in a shift report too.
+    let receipt = null;
+    if (OtherReceipt) {
+      const linked = await OtherReceipt.findAll({ where: { ota_payment_ids: { [Op.ne]: null } } });
+      receipt = linked.find(r => (Array.isArray(r.ota_payment_ids) ? r.ota_payment_ids : []).map(Number).includes(p.id)) || null;
+      if (receipt?.shift_handover_id) {
+        return res.status(400).json({
+          message: `The cash for this payout was counted in a shift that is already closed, so it can't be removed here. Record a correction in the shift report instead.`,
+        });
+      }
+    }
+
     await sequelize.transaction(async (t) => {
+      if (receipt) {
+        const left = r2((parseFloat(receipt.amount) || 0) - (parseFloat(p.amount) || 0));
+        const ids = receipt.ota_payment_ids.map(Number).filter(id => id !== p.id);
+        if (left <= 0 || !ids.length) await receipt.destroy({ transaction: t });
+        else await receipt.update({ amount: left, ota_payment_ids: ids }, { transaction: t });
+      }
       const billing = await Billing.findByPk(p.billing_id, { transaction: t, lock: t.LOCK.UPDATE });
       await p.destroy({ transaction: t });
       if (billing) {

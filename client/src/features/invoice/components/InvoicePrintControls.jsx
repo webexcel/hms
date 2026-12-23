@@ -1,4 +1,5 @@
 import { formatCurrency } from '../../../utils/formatters';
+import SendWhatsAppButton from '../../whatsapp/SendWhatsAppButton';
 
 export default function InvoicePrintControls({
   isGroup,
@@ -18,6 +19,7 @@ export default function InvoicePrintControls({
   balanceDue,
   handlePrint,
   handleGoBack,
+  guest,
 }) {
   return (
     <>
@@ -32,6 +34,15 @@ export default function InvoicePrintControls({
               <button className="btn btn-warning btn-sm me-2" onClick={togglePayment}>
                 <i className="bi bi-credit-card me-1"></i> Record Payment
               </button>
+            )}
+            {!isGroup && (
+              <SendWhatsAppButton
+                type="bill_summary"
+                billingId={id}
+                phone={guest?.phone}
+                guestName={guest ? `${guest.first_name || ''} ${guest.last_name || ''}`.trim() : ''}
+                variant="button"
+              />
             )}
             <button className="btn btn-light btn-sm me-2" onClick={handlePrint}>
               <i className="bi bi-printer me-1"></i> Print Invoice

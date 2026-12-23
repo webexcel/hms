@@ -115,8 +115,10 @@ const create = async (req, res, next) => {
         }
       ).catch(() => {});
 
-      // 2. Tag HR handovers
+      // 2. Tag HR handovers and other money received (OTA cash etc.)
       if (HrHandover) await HrHandover.update({ shift_handover_id: handover.id }, { where: periodWhere }).catch(() => {});
+      const { OtherReceipt } = req.db;
+      if (OtherReceipt) await OtherReceipt.update({ shift_handover_id: handover.id }, { where: periodWhere }).catch(() => {});
 
       // 3. Tag GPay transfers
       if (GpayTransfer) await GpayTransfer.update({ shift_handover_id: handover.id }, { where: periodWhere }).catch(() => {});
@@ -210,6 +212,7 @@ const create = async (req, res, next) => {
 
     // Send WhatsApp shift handover report to management (fire-and-forget)
     waNotifier.notifyShiftHandover({
+      db: req.db,
       managementPhones,
       outgoingStaffName: outgoingName,
       incomingStaffName: incomingName,
@@ -400,6 +403,69 @@ const createHrHandover = async (req, res, next) => {
       created_by: req.user?.id || null,
     });
     res.status(201).json(record);
+  } catch (error) {
+    next(error);
+  }
+};
+
+// POST /other-receipt — Money received that is not a guest bill (cash from an OTA, misc income)
+const RECEIPT_METHODS = ['cash', 'upi', 'card', 'bank_transfer'];
+const createOtherReceipt = async (req, res, next) => {
+  try {
+    const { OtherReceipt } = req.db;
+    const { amount, source, received_from, notes, payment_method, shift_date, shift } = req.body;
+    const amt = Math.round((parseFloat(amount) || 0) * 100) / 100;
+    if (!(amt > 0)) return res.status(400).json({ message: 'Amount must be greater than 0' });
+    const src = String(source || '').trim();
+    if (!src) return res.status(400).json({ message: 'Select where the money came from' });
+    if (src === 'Other' && !String(notes || received_from || '').trim()) {
+      return res.status(400).json({ message: 'Write what the money is for' });
+    }
+    const method = RECEIPT_METHODS.includes(payment_method) ? payment_method : 'cash';
+    const record = await OtherReceipt.create({
+      amount: amt,
+      source: src.slice(0, 50),
+      received_from: String(received_from || '').trim().slice(0, 100) || null,
+      notes: String(notes || '').trim().slice(0, 255) || null,
+      payment_method: method,
+      shift_date: shift_date || dayjs().format('YYYY-MM-DD'),
+      shift: shift || null,
+      created_by: req.user?.id || null,
+    });
+    const { AuditLog } = req.db;
+    if (AuditLog) {
+      AuditLog.create({
+        user_id: req.user?.id || null, action: 'other_receipt_added', entity_type: 'OtherReceipt', entity_id: record.id,
+        new_values: record.toJSON(), ip_address: req.ip,
+      }).catch(() => {});
+    }
+    res.status(201).json(record);
+  } catch (error) {
+    next(error);
+  }
+};
+
+// DELETE /other-receipt/:id — only while its shift is still open
+const deleteOtherReceipt = async (req, res, next) => {
+  try {
+    const { OtherReceipt, AuditLog } = req.db;
+    const record = await OtherReceipt.findByPk(req.params.id);
+    if (!record) return res.status(404).json({ message: 'Record not found' });
+    if (Array.isArray(record.ota_payment_ids) && record.ota_payment_ids.length) {
+      return res.status(400).json({ message: 'This is an OTA payout. Undo it on the OTA Bookings & Payouts page so the booking shows as owed again.' });
+    }
+    if (record.shift_handover_id && !['admin', 'manager'].includes(req.user?.role)) {
+      return res.status(403).json({ message: 'This shift is already closed. Ask a manager to remove it.' });
+    }
+    const old = record.toJSON();
+    await record.destroy();
+    if (AuditLog) {
+      AuditLog.create({
+        user_id: req.user?.id || null, action: 'other_receipt_removed', entity_type: 'OtherReceipt', entity_id: old.id,
+        old_values: old, ip_address: req.ip,
+      }).catch(() => {});
+    }
+    res.json({ message: 'Removed' });
   } catch (error) {
     next(error);
   }
@@ -816,6 +882,25 @@ const getFormatA = async (req, res, next) => {
     });
     const totalHrHandover = Math.round(hrHandovers.reduce((s, r) => s + (parseFloat(r.amount) || 0), 0) * 100) / 100;
 
+    // 10b. Other money received this shift (cash from an OTA, misc income)
+    const { OtherReceipt } = req.db;
+    const otherReceipts = OtherReceipt ? await OtherReceipt.findAll({
+      where: isCurrentShift
+        ? {
+            shift_handover_id: null,
+            created_at: { [Op.between]: [dayStart, dayEnd] },
+            shift_date: { [Op.gte]: dayjs(dayStart).format('YYYY-MM-DD') },
+          }
+        : { shift_date: reportDate, created_at: { [Op.between]: [dayStart, dayEnd] } },
+      order: [['created_at', 'ASC']],
+      raw: true,
+    }) : [];
+    const otherReceiptsByMethod = { cash: 0, card: 0, upi: 0, bank_transfer: 0 };
+    for (const r of otherReceipts) {
+      const m = r.payment_method || 'cash';
+      if (otherReceiptsByMethod[m] !== undefined) otherReceiptsByMethod[m] = Math.round((otherReceiptsByMethod[m] + (parseFloat(r.amount) || 0)) * 100) / 100;
+    }
+
     // 11. Expenses paid by the Front Office from its cash (also shown in HR's Format B)
     const { ExpenseEntry } = req.db;
     const foExpenses = ExpenseEntry ? await ExpenseEntry.findAll({
@@ -923,6 +1008,8 @@ const getFormatA = async (req, res, next) => {
       total_refunds: totalRefunds,
       total_hr_handover: totalHrHandover,
       hr_handovers: hrHandovers,
+      other_receipts: otherReceipts,
+      other_receipts_by_method: otherReceiptsByMethod,
       fo_expenses: foExpenses,
       total_fo_expenses: totalFoExpenses,
       collection_by_method: collectionByMethodRounded,
@@ -1017,6 +1104,26 @@ const getCashLedger = async (req, res, next) => {
         amount: parseFloat(o.total) || 0,
         shift_handover_id: o.shift_handover_id,
       });
+    }
+
+    // 2b. Other money received (cash from an OTA, misc income)
+    if (req.db.OtherReceipt) {
+      const others = await req.db.OtherReceipt.findAll({
+        where: { created_at: { [Op.between]: [fromDate, toDate] } },
+        raw: true,
+      });
+      for (const o of others) {
+        entries.push({
+          time: o.created_at || o.createdAt,
+          type: 'IN',
+          category: 'Other Receipt',
+          mode: o.payment_method || 'cash',
+          description: [o.source, o.received_from, o.notes].filter(Boolean).join(' · '),
+          reference: `OR-${o.id}`,
+          amount: parseFloat(o.amount) || 0,
+          shift_handover_id: o.shift_handover_id,
+        });
+      }
     }
 
     // 3. HR handovers (cash going OUT to HR)
@@ -1176,6 +1283,8 @@ module.exports = {
   getFormatA,
   getCashLedger,
   createHrHandover,
+  createOtherReceipt,
+  deleteOtherReceipt,
   listHrHandovers,
   deleteHrHandover,
 };

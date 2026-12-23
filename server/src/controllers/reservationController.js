@@ -433,6 +433,10 @@ const create = async (req, res, next) => {
       if (primary?.guest?.phone) {
         const roomNumbers = fullReservations.map(r => r.room?.room_number).join(', ');
         waNotifier.notifyBookingConfirmation({
+          db: req.db,
+          guestId: primary.guest_id,
+          reservationId: primary.id,
+          userId: req.user?.id,
           guestName: `${primary.guest.first_name} ${primary.guest.last_name}`,
           guestPhone: primary.guest.phone,
           reservationNumber: `${primary.reservation_number} (Group: ${rooms.length} rooms)`,
@@ -609,6 +613,10 @@ const create = async (req, res, next) => {
     // WhatsApp booking confirmation (fire-and-forget)
     if (created.guest?.phone) {
       waNotifier.notifyBookingConfirmation({
+        db: req.db,
+        guestId: created.guest_id,
+        reservationId: created.id,
+        userId: req.user?.id,
         guestName: `${created.guest.first_name} ${created.guest.last_name}`,
         guestPhone: created.guest.phone,
         reservationNumber: created.reservation_number,
@@ -1145,6 +1153,9 @@ const checkOut = async (req, res, next) => {
     // WhatsApp thank-you after checkout (fire-and-forget)
     if (updated.guest?.phone) {
       waNotifier.notifyThankYou({
+        db: req.db,
+        guestId: updated.guest_id,
+        reservationId: updated.id,
         guestName: `${updated.guest.first_name} ${updated.guest.last_name}`,
         guestPhone: updated.guest.phone,
         reservationNumber: updated.reservation_number,
@@ -1287,6 +1298,9 @@ const cancel = async (req, res, next) => {
     // WhatsApp cancellation notice (fire-and-forget)
     if (updated.guest?.phone) {
       waNotifier.notifyCancellation({
+        db: req.db,
+        guestId: updated.guest_id,
+        reservationId: updated.id,
         guestName: `${updated.guest.first_name} ${updated.guest.last_name}`,
         guestPhone: updated.guest.phone,
         reservationNumber: updated.reservation_number,
@@ -2034,6 +2048,9 @@ const groupCheckOut = async (req, res, next) => {
     const primary = updated.find(r => r.is_group_primary) || updated[0];
     if (primary?.guest?.phone) {
       waNotifier.notifyThankYou({
+        db: req.db,
+        guestId: primary.guest_id,
+        reservationId: primary.id,
         guestName: `${primary.guest.first_name} ${primary.guest.last_name}`,
         guestPhone: primary.guest.phone,
         reservationNumber: `${primary.reservation_number} (Group: ${reservations.length} rooms)`,
@@ -2085,6 +2102,9 @@ const groupCancel = async (req, res, next) => {
     const primary = updated.find(r => r.is_group_primary) || updated[0];
     if (primary?.guest?.phone) {
       waNotifier.notifyCancellation({
+        db: req.db,
+        guestId: primary.guest_id,
+        reservationId: primary.id,
         guestName: `${primary.guest.first_name} ${primary.guest.last_name}`,
         guestPhone: primary.guest.phone,
         reservationNumber: `${primary.reservation_number} (Group: ${reservations.length} rooms)`,

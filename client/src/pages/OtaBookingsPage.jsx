@@ -37,10 +37,15 @@ function Tile({ label, value, color, sub }) {
   );
 }
 
-function PayoutModal({ rows, onClose, onDone }) {
+function PayoutModal({ rows, onClose, onDone, deskOnly }) {
   const { post } = useApi();
   const [receivedOn, setReceivedOn] = useState(dayjs().format('YYYY-MM-DD'));
   const [reference, setReference] = useState('');
+  const [receivedAs, setReceivedAs] = useState(deskOnly ? 'cash' : 'bank');
+  const [receivedFrom, setReceivedFrom] = useState('');
+  const atDesk = receivedAs !== 'bank';
+  const today = dayjs().format('YYYY-MM-DD');
+  const changeReceivedAs = (v) => { setReceivedAs(v); if (v !== 'bank') setReceivedOn(today); };
   const [notes, setNotes] = useState('');
   const [pct, setPct] = useState('');
   const [lines, setLines] = useState(() => rows.map(r => ({ ...r, commission: '', payout: String(r.owed) })));
@@ -73,7 +78,8 @@ function PayoutModal({ rows, onClose, onDone }) {
     setSaving(true);
     try {
       const res = await post('/ota/settle', {
-        received_on: receivedOn, reference: reference.trim(), notes: notes.trim(),
+        received_on: atDesk ? today : receivedOn, reference: reference.trim(), notes: notes.trim(),
+        received_as: receivedAs, received_from: atDesk ? receivedFrom.trim() : undefined,
         items: lines.map(l => ({ billing_id: l.billing_id, payout: parseFloat(l.payout) || 0, commission: parseFloat(l.commission) || 0 })),
       }, { silent: true });
       toast.success(res.data?.message || 'Payout recorded');
@@ -97,14 +103,41 @@ function PayoutModal({ rows, onClose, onDone }) {
         {otas.length > 1 && (
           <div className="alert alert-warning py-2" style={{ fontSize: 13 }}>Bookings from more than one OTA are selected — one transfer usually comes from one OTA.</div>
         )}
+        <div className="mb-3">
+          <label className="form-label" style={{ fontSize: 12, fontWeight: 600 }}>Received as</label>
+          <div className="btn-group btn-group-sm d-flex" role="group">
+            {[['bank', 'bi-bank', 'Bank transfer'], ['cash', 'bi-cash-stack', 'Cash at front desk'], ['upi', 'bi-phone', 'UPI at front desk']].filter(([v]) => !deskOnly || v !== 'bank').map(([v, icon, label]) => (
+              <button key={v} type="button" className={`btn ${receivedAs === v ? 'btn-dark' : 'btn-outline-secondary'}`} onClick={() => changeReceivedAs(v)}>
+                <i className={`bi ${icon} me-1`}></i>{label}
+              </button>
+            ))}
+          </div>
+          {atDesk && (
+            <div className="alert alert-success py-2 mt-2 mb-0" style={{ fontSize: 12 }}>
+              <i className="bi bi-cash-coin me-1"></i>
+              The payout total is also added to <strong>today's shift report</strong> (Format A → Other Cash Received
+              {receivedAs === 'cash' ? ', counted in the closing cash' : ', shown under Digital'}).
+            </div>
+          )}
+        </div>
         <div className="row g-2 mb-3">
           <div className="col-md-3">
             <label className="form-label" style={{ fontSize: 12, fontWeight: 600 }}>Received on</label>
-            <input type="date" className="form-control form-control-sm" value={receivedOn} max={dayjs().format('YYYY-MM-DD')} onChange={e => setReceivedOn(e.target.value)} />
+            <input type="date" className="form-control form-control-sm" value={atDesk ? today : receivedOn} max={today} disabled={atDesk}
+              onChange={e => setReceivedOn(e.target.value)} title={atDesk ? 'Money received at the desk goes in today\'s shift' : ''} />
           </div>
           <div className="col-md-4">
-            <label className="form-label" style={{ fontSize: 12, fontWeight: 600 }}>Bank reference / UTR</label>
-            <input className="form-control form-control-sm" value={reference} onChange={e => setReference(e.target.value)} placeholder="e.g. UTR 4321…" />
+            {atDesk ? (
+              <>
+                <label className="form-label" style={{ fontSize: 12, fontWeight: 600 }}>Given by (OTA person / agent)</label>
+                <input className="form-control form-control-sm" value={receivedFrom} onChange={e => setReceivedFrom(e.target.value)} placeholder="optional" />
+              </>
+            ) : (
+              <>
+                <label className="form-label" style={{ fontSize: 12, fontWeight: 600 }}>Bank reference / UTR</label>
+                <input className="form-control form-control-sm" value={reference} onChange={e => setReference(e.target.value)} placeholder="e.g. UTR 4321…" />
+              </>
+            )}
           </div>
           <div className="col-md-2">
             <label className="form-label" style={{ fontSize: 12, fontWeight: 600 }}>Commission %</label>
@@ -152,8 +185,10 @@ function PayoutModal({ rows, onClose, onDone }) {
         </table>
         <div className="text-muted" style={{ fontSize: 12 }}>
           <i className="bi bi-info-circle me-1"></i>
-          The payout total should match the amount credited in the bank. Commission is what the OTA kept. Payout + commission closes the booking;
-          anything left stays as owed. These entries are not front-desk cash and don't appear in shift reports.
+          {atDesk
+            ? 'The payout total should match the money handed over at the desk. '
+            : 'The payout total should match the amount credited in the bank. Bank payouts are not front-desk cash and don\'t appear in shift reports. '}
+          Commission is what the OTA kept. Payout + commission closes the booking; anything left stays as owed.
         </div>
       </Modal.Body>
       <Modal.Footer>
@@ -171,6 +206,8 @@ export default function OtaBookingsPage() {
   const { get, del, patch } = useApi();
   const { user } = useAuth();
   const canRecord = ['admin', 'manager'].includes(user?.role);
+  // Front desk can record payouts the OTA hands over at the desk (cash/UPI), not bank transfers
+  const canPayout = canRecord || user?.role === 'front_desk';
 
   const [from, setFrom] = useState(dayjs().subtract(12, 'month').startOf('month').format('YYYY-MM-DD'));
   const [to, setTo] = useState(dayjs().add(1, 'month').format('YYYY-MM-DD'));
@@ -234,7 +271,7 @@ export default function OtaBookingsPage() {
           <h4 className="mb-0" style={{ fontWeight: 700 }}><i className="bi bi-globe2 me-2"></i>OTA Bookings & Payouts</h4>
           <div className="text-muted" style={{ fontSize: 13 }}>Every booking from Agoda, MakeMyTrip, Booking.com… with what the OTA owes and what it has paid.</div>
         </div>
-        {canRecord && (
+        {canPayout && (
           <button className="btn btn-success" disabled={!chosen.length} onClick={() => setPayoutRows(chosen)}>
             <i className="bi bi-bank me-1"></i>Record payout{chosen.length ? ` (${chosen.length})` : ''}
           </button>
@@ -287,7 +324,7 @@ export default function OtaBookingsPage() {
         <table className="table table-sm table-hover align-middle mb-0" style={{ fontSize: 13 }}>
           <thead style={{ background: '#f8fafc' }}>
             <tr>
-              {canRecord && (
+              {canPayout && (
                 <th style={{ width: 32 }}>
                   <input type="checkbox" className="form-check-input" checked={allChosen} disabled={!owedRows.length}
                     onChange={e => setSelected(e.target.checked ? Object.fromEntries(owedRows.map(r => [r.reservation_id, true])) : {})} />
@@ -316,7 +353,7 @@ export default function OtaBookingsPage() {
               const entries = [...r.payouts.map(p => ({ ...p, kind: 'payout' })), ...r.commissions.map(p => ({ ...p, kind: 'commission' }))];
               return [
                 <tr key={r.reservation_id} style={selected[r.reservation_id] ? { background: '#f0fdf4' } : undefined}>
-                  {canRecord && (
+                  {canPayout && (
                     <td>
                       <input type="checkbox" className="form-check-input" disabled={r.state !== 'owed' || !r.billing_id}
                         checked={!!selected[r.reservation_id]} onChange={e => setSelected(sel => ({ ...sel, [r.reservation_id]: e.target.checked }))} />
@@ -346,7 +383,7 @@ export default function OtaBookingsPage() {
                   </td>
                   <td><span style={{ background: st.bg, color: st.fg, borderRadius: 6, padding: '2px 8px', fontSize: 11, fontWeight: 600, whiteSpace: 'nowrap' }}>{st.label}</span></td>
                   <td style={{ whiteSpace: 'nowrap' }}>
-                    {canRecord && r.state === 'owed' && r.billing_id && (
+                    {canPayout && r.state === 'owed' && r.billing_id && (
                       <button className="btn btn-sm btn-outline-success me-1" style={{ fontSize: 11 }} onClick={() => setPayoutRows([r])}>Payout</button>
                     )}
                     {entries.length > 0 && (
@@ -385,7 +422,7 @@ export default function OtaBookingsPage() {
       </div>
 
       {payoutRows && (
-        <PayoutModal rows={payoutRows} onClose={() => setPayoutRows(null)} onDone={() => { setPayoutRows(null); load(); }} />
+        <PayoutModal rows={payoutRows} deskOnly={!canRecord} onClose={() => setPayoutRows(null)} onDone={() => { setPayoutRows(null); load(); }} />
       )}
     </div>
   );

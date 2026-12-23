@@ -62,6 +62,7 @@ export const NAV_SECTIONS = [
   {
     title: 'System',
     items: [
+      { label: 'WhatsApp', path: '/whatsapp', icon: 'bi-whatsapp', roles: ['admin', 'manager', 'front_desk'] },
       { label: 'Settings', path: '/settings', icon: 'bi-gear', roles: ['admin'] },
     ],
   },

@@ -234,6 +234,7 @@ export default function InvoicePage() {
         balanceDue={invoice.balance_due || 0}
         handlePrint={handlePrint}
         handleGoBack={handleGoBack}
+        guest={guest}
       />
 
       <div className="invoice-container position-relative">
