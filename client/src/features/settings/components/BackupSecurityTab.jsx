@@ -91,7 +91,7 @@ export default function BackupSecurityTab({
             <div className="security-item">
               <div className="security-info">
                 <strong>Session Timeout</strong>
-                <small className="text-muted d-block">Auto logout after inactivity</small>
+                <small className="text-muted d-block">Log out automatically after no mouse or keyboard use (all tabs). A warning shows one minute before.</small>
               </div>
               <select
                 className="form-select"
@@ -103,6 +103,8 @@ export default function BackupSecurityTab({
                 <option>30 minutes</option>
                 <option>1 hour</option>
                 <option>4 hours</option>
+                <option>8 hours</option>
+                <option>Never</option>
               </select>
             </div>
             <div className="security-item">

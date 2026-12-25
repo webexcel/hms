@@ -8,7 +8,8 @@ import { Bar } from 'react-chartjs-2';
 import PageTemplate from '../components/templates/PageTemplate';
 import useDocumentTitle from '../hooks/useDocumentTitle';
 import { useApi } from '../hooks/useApi';
-import { formatCurrency, formatDate } from '../utils/formatters';
+import { useAuth } from '../context/AuthContext';
+import { formatDate } from '../utils/formatters';
 
 Chart.register(CategoryScale, LinearScale, BarElement, BarController, LineElement, LineController, PointElement, Tooltip, Legend);
 
@@ -22,7 +23,11 @@ const TABS = [
   { key: 'sources', label: 'Sources & Room Types', icon: 'bi-diagram-3' },
   { key: 'gst', label: 'GST', icon: 'bi-receipt' },
   { key: 'outstanding', label: 'Outstanding', icon: 'bi-exclamation-circle' },
+  { key: 'expenses', label: 'HR Expenses', icon: 'bi-wallet2', roles: ['admin', 'manager'] },
+  { key: 'restaurant', label: 'Restaurant', icon: 'bi-cup-hot' },
 ];
+// These tabs load their own data (they don't need the overview call)
+const OWN_DATA = ['expenses', 'restaurant'];
 
 const PRESETS = [
   { key: 'today', label: 'Today', range: () => [dayjs(), dayjs()] },
@@ -32,72 +37,9 @@ const PRESETS = [
   { key: 'last_month', label: 'Last month', range: () => [dayjs().subtract(1, 'month').startOf('month'), dayjs().subtract(1, 'month').endOf('month')] },
 ];
 
-const fmt = (n) => formatCurrency(Math.round((parseFloat(n) || 0) * 100) / 100);
-const pct = (n) => `${(parseFloat(n) || 0).toFixed(1)}%`;
-const METHOD_LABELS = { cash: 'Cash', upi: 'UPI', card: 'Card', bank_transfer: 'Bank transfer' };
-const ITEM_LABELS = { room_charge: 'Room charges', restaurant: 'Restaurant', laundry: 'Laundry', minibar: 'Minibar', service: 'Services / misc', tax: 'Tax', discount: 'Discount' };
-
-// ── CSV export ─────────────────────────────────────────────────────
-function downloadCsv(filename, header, rows) {
-  const esc = (v) => {
-    const s = v == null ? '' : String(v);
-    return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
-  };
-  const text = [header, ...rows].map(r => r.map(esc).join(',')).join('\r\n');
-  const blob = new Blob(['﻿' + text], { type: 'text/csv;charset=utf-8' });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = filename;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  URL.revokeObjectURL(url);
-}
-
-// ── Small pieces ───────────────────────────────────────────────────
-function Tile({ label, value, sub, color, icon }) {
-  return (
-    <div className="col-6 col-md-4 col-xl-3">
-      <div className="card h-100 border-0 shadow-sm">
-        <div className="card-body py-3">
-          <div className="d-flex justify-content-between align-items-start">
-            <div className="text-muted text-uppercase" style={{ fontSize: 11, letterSpacing: 0.5 }}>{label}</div>
-            {icon && <i className={`bi ${icon}`} style={{ color: color || '#64748b', fontSize: 18 }}></i>}
-          </div>
-          <div className="fw-bold mt-1" style={{ fontSize: 22, color }}>{value}</div>
-          {sub && <div className="text-muted" style={{ fontSize: 12 }}>{sub}</div>}
-        </div>
-      </div>
-    </div>
-  );
-}
-
-function Section({ title, sub, onExport, children }) {
-  return (
-    <div className="card border-0 shadow-sm mb-3">
-      <div className="card-header bg-transparent d-flex justify-content-between align-items-center flex-wrap gap-2">
-        <div>
-          <h6 className="mb-0 fw-semibold">{title}</h6>
-          {sub && <small className="text-muted">{sub}</small>}
-        </div>
-        {onExport && (
-          <button className="btn btn-sm btn-outline-secondary" onClick={onExport}>
-            <i className="bi bi-download me-1"></i>CSV
-          </button>
-        )}
-      </div>
-      <div className="card-body p-0">{children}</div>
-    </div>
-  );
-}
-
-function Empty({ text }) {
-  return <div className="text-center text-muted py-4"><i className="bi bi-inbox d-block mb-1" style={{ fontSize: 24 }}></i>{text}</div>;
-}
-
-const tableCls = 'table table-sm table-hover align-middle mb-0';
-const R = { textAlign: 'right', whiteSpace: 'nowrap' };
+import { fmt, pct, METHOD_LABELS, ITEM_LABELS, downloadCsv, Tile, Section, Empty, tableCls, R } from './reports/parts';
+import ExpensesTab from './reports/ExpensesTab';
+import RestaurantTab from './reports/RestaurantTab';
 
 // ── Tabs ───────────────────────────────────────────────────────────
 function DailyChart({ daily }) {
@@ -510,6 +452,9 @@ function OutstandingTab({ d }) {
 const ReportsPage = () => {
   useDocumentTitle('Reports');
   const { get } = useApi();
+  const { user } = useAuth();
+  const tabs = TABS.filter(t => !t.roles || t.roles.includes(user?.role));
+  const [reloadKey, setReloadKey] = useState(0);
   const [preset, setPreset] = useState('month');
   const [from, setFrom] = useState(dayjs().startOf('month').format('YYYY-MM-DD'));
   const [to, setTo] = useState(dayjs().format('YYYY-MM-DD'));
@@ -544,7 +489,7 @@ const ReportsPage = () => {
 
   return (
     <PageTemplate
-      description="Occupancy, revenue, collections, GST and dues for any dates"
+      description="Occupancy, revenue, collections, GST, dues, HR expenses and restaurant for any dates"
       actions={(
         <div className="d-flex gap-2 flex-wrap align-items-center">
           <div className="btn-group btn-group-sm flex-wrap">
@@ -558,14 +503,14 @@ const ReportsPage = () => {
             <span className="input-group-text">To</span>
             <input type="date" className="form-control" value={to} min={from} onChange={e => { setTo(e.target.value); setPreset('custom'); }} />
           </div>
-          <button className="btn btn-sm btn-outline-secondary" onClick={load} disabled={loading} title="Refresh">
+          <button className="btn btn-sm btn-outline-secondary" onClick={() => { load(); setReloadKey(k => k + 1); }} disabled={loading} title="Refresh">
             {loading ? <span className="spinner-border spinner-border-sm"></span> : <i className="bi bi-arrow-clockwise"></i>}
           </button>
         </div>
       )}
     >
       <ul className="nav nav-tabs mb-3 flex-nowrap overflow-auto">
-        {TABS.map(t => (
+        {tabs.map(t => (
           <li className="nav-item" key={t.key}>
             <button className={`nav-link text-nowrap ${tab === t.key ? 'active' : ''}`} onClick={() => setTab(t.key)}>
               <i className={`bi ${t.icon} me-1`}></i>{t.label}
@@ -580,9 +525,12 @@ const ReportsPage = () => {
           <button className="btn btn-sm btn-outline-danger" onClick={load}>Try again</button>
         </div>
       )}
-      {!data && loading && <div className="text-center py-5"><div className="spinner-border text-primary"></div></div>}
+      {!data && loading && !OWN_DATA.includes(tab) && <div className="text-center py-5"><div className="spinner-border text-primary"></div></div>}
 
-      {data && (
+      {tab === 'expenses' && <ExpensesTab from={from} to={to} reloadKey={reloadKey} />}
+      {tab === 'restaurant' && <RestaurantTab from={from} to={to} reloadKey={reloadKey} />}
+
+      {data && !OWN_DATA.includes(tab) && (
         <div style={{ opacity: loading ? 0.5 : 1, transition: 'opacity .2s' }}>
           <div className="text-muted small mb-2">
             {formatDate(data.from)}{data.from !== data.to ? ` – ${formatDate(data.to)}` : ''} · {data.days} day{data.days > 1 ? 's' : ''}

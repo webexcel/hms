@@ -3,6 +3,11 @@ const bcrypt = require('bcryptjs');
 const { jwtSecret, jwtRefreshSecret, jwtExpiresIn, jwtRefreshExpiresIn, saltRounds } = require('../config/auth');
 const { getTenantModels } = require('../config/connectionManager');
 
+const { Op } = require('sequelize');
+
+// How long a just-replaced refresh token still works (parallel refresh from several tabs)
+const ROTATION_GRACE_MS = 30 * 1000;
+
 function generateAccessToken(user, tenantDb, tenantSlug) {
   return jwt.sign(
     { id: user.id, role: user.role, tenant_db: tenantDb, tenant_slug: tenantSlug },
@@ -47,7 +52,7 @@ exports.login = async (req, res, next) => {
 
     // Clean up expired tokens for this user
     await RefreshToken.destroy({
-      where: { user_id: user.id, expires_at: { [require('sequelize').Op.lt]: new Date() } },
+      where: { user_id: user.id, expires_at: { [Op.lt]: new Date() } },
     });
 
     // Store refresh token
@@ -96,8 +101,10 @@ exports.refresh = async (req, res, next) => {
       return res.status(401).json({ error: 'User not found' });
     }
 
-    // Rotate refresh token
-    await stored.destroy();
+    // Rotate refresh token. The old one stays usable for a few seconds: two tabs refreshing at the
+    // same moment both send it, and the slower one must not be logged out.
+    const graceEnd = new Date(Date.now() + ROTATION_GRACE_MS);
+    if (stored.expires_at > graceEnd) await stored.update({ expires_at: graceEnd });
     const newRefreshToken = generateRefreshToken(user, decoded.tenant_db);
     const newExpiresAt = new Date();
     newExpiresAt.setDate(newExpiresAt.getDate() + 7);
@@ -161,7 +168,13 @@ exports.changePassword = async (req, res, next) => {
     user.password_hash = await bcrypt.hash(newPassword, saltRounds);
     await user.save();
 
-    res.json({ message: 'Password changed successfully' });
+    // Sign out every other device; this browser stays logged in
+    const current = req.cookies?.refreshToken;
+    const where = { user_id: user.id };
+    if (current) where.token = { [Op.ne]: current };
+    const signedOut = await req.db.RefreshToken.destroy({ where });
+
+    res.json({ message: 'Password changed successfully', other_sessions_ended: signedOut });
   } catch (error) {
     next(error);
   }

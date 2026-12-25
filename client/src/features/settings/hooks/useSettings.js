@@ -146,7 +146,7 @@ export default function useSettings() {
 
   const [securitySettings, setSecuritySettings] = useState({
     two_factor: false,
-    session_timeout: '30 minutes',
+    session_timeout: '1 hour',
     password_requirements: true,
     login_attempt_limit: '5 attempts'
   });

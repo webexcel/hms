@@ -21,6 +21,12 @@ export default function LoginPage() {
     if (params.get('expired')) {
       toast.error('Your session has expired. Please log in again.', { id: 'session-expired' });
       window.history.replaceState(null, '', '/login');
+    } else if (params.get('idle')) {
+      toast('Logged out because there was no activity. Please log in again.', { id: 'session-idle', icon: '⏱️' });
+      window.history.replaceState(null, '', '/login');
+    } else if (params.get('loggedout')) {
+      toast('You logged out in another tab.', { id: 'session-loggedout' });
+      window.history.replaceState(null, '', '/login');
     }
   }, []);
 
