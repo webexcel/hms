@@ -539,7 +539,18 @@ const deleteHrHandover = async (req, res, next) => {
     const { HrHandover } = req.db;
     const record = await HrHandover.findByPk(req.params.id);
     if (!record) return res.status(404).json({ message: 'Record not found' });
+    // Once its shift is closed the cash is counted in that report — only a manager may take it out
+    if (record.shift_handover_id && !['admin', 'manager'].includes(req.user?.role)) {
+      return res.status(403).json({ message: 'This shift is already closed. Ask a manager to remove it.' });
+    }
+    const old = record.toJSON();
     await record.destroy();
+    if (req.db.AuditLog) {
+      req.db.AuditLog.create({
+        user_id: req.user?.id || null, action: 'hr_handover_removed', entity_type: 'HrHandover', entity_id: old.id,
+        old_values: old, ip_address: req.ip,
+      }).catch(() => {});
+    }
     res.json({ message: 'HR handover record deleted' });
   } catch (error) {
     next(error);

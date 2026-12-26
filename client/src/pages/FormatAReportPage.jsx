@@ -40,6 +40,11 @@ export default function FormatAReportPage() {
   const api = useApi();
   const { user } = useAuth();
   const canSkipDay = ['admin', 'manager'].includes(user?.role);
+  // An entry counted in a closed shift is locked; only a manager can still remove cash entries
+  const Locked = ({ what }) => (
+    <i className="bi bi-lock-fill d-print-none" style={{ marginLeft: 6, color: '#94a3b8', fontSize: 10 }}
+      title={`Counted in a closed shift — ${what}`}></i>
+  );
   const [report, setReport] = useState(null);
   const [loading, setLoading] = useState(true);
   const [date, setDate] = useState(dayjs().format('YYYY-MM-DD'));
@@ -239,7 +244,7 @@ export default function FormatAReportPage() {
       await api.del(`/shift-handover/hr-handover/${id}`);
       fetchReport(date);
     } catch (err) {
-      alert('Failed to delete');
+      alert(err.response?.data?.message || 'Failed to delete');
     }
   };
 
@@ -456,10 +461,12 @@ export default function FormatAReportPage() {
                         {o.payment_method !== 'cash' && (
                           <span style={{ marginLeft: 4, color: '#2563eb' }}>({RECEIPT_MODES.find(m => m.value === o.payment_method)?.label} — in Digital)</span>
                         )}
-                        <button className="d-print-none" style={{ marginLeft: 6, background: 'none', border: 'none', color: '#dc2626', cursor: 'pointer', fontSize: 10 }}
-                          title="Remove" onClick={() => handleDeleteOther(o.id)}>
-                          <i className="bi bi-x"></i>
-                        </button>
+                        {o.shift_handover_id && !canSkipDay ? <Locked what="ask a manager to remove it" /> : (
+                          <button className="d-print-none" style={{ marginLeft: 6, background: 'none', border: 'none', color: '#dc2626', cursor: 'pointer', fontSize: 10 }}
+                            title="Remove" onClick={() => handleDeleteOther(o.id)}>
+                            <i className="bi bi-x"></i>
+                          </button>
+                        )}
                       </td>
                       <td style={{ textAlign: 'right', paddingRight: 12 }}>{formatCurrency(parseFloat(o.amount))}</td>
                     </tr>
@@ -535,10 +542,12 @@ export default function FormatAReportPage() {
                     <tr key={`hr-${i}`} style={{ fontSize: 11, color: '#64748b' }}>
                       <td style={{ paddingLeft: 20 }}>
                         → Entry #{i + 1}
-                        <button className="d-print-none" style={{ marginLeft: 6, background: 'none', border: 'none', color: '#dc2626', cursor: 'pointer', fontSize: 10 }}
-                          onClick={() => handleDeleteHr(h.id)}>
-                          <i className="bi bi-x"></i>
-                        </button>
+                        {h.shift_handover_id && !canSkipDay ? <Locked what="ask a manager to remove it" /> : (
+                          <button className="d-print-none" style={{ marginLeft: 6, background: 'none', border: 'none', color: '#dc2626', cursor: 'pointer', fontSize: 10 }}
+                            onClick={() => handleDeleteHr(h.id)}>
+                            <i className="bi bi-x"></i>
+                          </button>
+                        )}
                       </td>
                       <td style={{ textAlign: 'right', paddingRight: 12 }}>{formatCurrency(parseFloat(h.amount))}</td>
                     </tr>
@@ -579,10 +588,12 @@ export default function FormatAReportPage() {
                     <tr key={`foexp-${e.id}`} style={{ fontSize: 11, color: '#64748b' }}>
                       <td style={{ paddingLeft: 20 }}>
                         → {e.description} <span style={{ color: '#94a3b8' }}>({e.category}{e.paid_to ? ` · ${e.paid_to}` : ''})</span>
-                        <button className="d-print-none" style={{ marginLeft: 6, background: 'none', border: 'none', color: '#dc2626', cursor: 'pointer', fontSize: 10 }}
-                          title="Remove expense" onClick={() => handleDeleteFoExpense(e.id)}>
-                          <i className="bi bi-x"></i>
-                        </button>
+                        {(e.shift_handover_id || e.expense_report_id) ? <Locked what={e.expense_report_id ? 'also in a saved HR report' : 'it can no longer be removed'} /> : (
+                          <button className="d-print-none" style={{ marginLeft: 6, background: 'none', border: 'none', color: '#dc2626', cursor: 'pointer', fontSize: 10 }}
+                            title="Remove expense" onClick={() => handleDeleteFoExpense(e.id)}>
+                            <i className="bi bi-x"></i>
+                          </button>
+                        )}
                       </td>
                       <td style={{ textAlign: 'right', paddingRight: 12 }}>{formatCurrency(parseFloat(e.amount))}</td>
                     </tr>
