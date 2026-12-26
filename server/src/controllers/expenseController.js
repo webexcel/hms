@@ -293,6 +293,47 @@ const deleteExpense = async (req, res, next) => {
   }
 };
 
+// POST /entry/:id/reverse — undo an expense that is already in a closed shift or a saved HR report.
+// The saved reports stay as they were; a minus entry of the same amount goes into the current
+// period instead, so "Expenses paid by FO" (and HR's expenses) go down by it from now on.
+const reverseExpense = async (req, res, next) => {
+  try {
+    const { ExpenseEntry, AuditLog } = req.db;
+    const reason = String(req.body?.reason || '').trim();
+    if (reason.length < 3) return res.status(400).json({ message: 'Please give a reason' });
+    const record = await ExpenseEntry.findByPk(req.params.id);
+    if (!record) return res.status(404).json({ message: 'Expense not found' });
+    if (!(parseFloat(record.amount) > 0)) return res.status(400).json({ message: 'This entry is itself a reversal' });
+    if (!record.shift_handover_id && !record.expense_report_id) {
+      return res.status(400).json({ message: 'This expense is not in a closed report yet — just remove it' });
+    }
+    const ref = `REV-${record.id}`;
+    const already = await ExpenseEntry.findOne({ where: { bill_reference: ref } });
+    if (already) return res.status(400).json({ message: 'This expense has already been reversed' });
+
+    const who = req.user?.full_name || req.user?.username || 'user';
+    const reversal = await ExpenseEntry.create({
+      expense_date: dayjs().format('YYYY-MM-DD'),
+      category: record.category,
+      description: `Reversed: ${record.description} (${dayjs(record.expense_date).format('DD MMM')}) — ${reason}`.slice(0, 500),
+      amount: -Math.abs(parseFloat(record.amount)),
+      paid_to: record.paid_to,
+      bill_reference: ref,
+      paid_by: record.paid_by,
+      created_by: req.user?.id || null,
+    });
+    if (AuditLog) {
+      AuditLog.create({
+        user_id: req.user?.id || null, action: 'expense_reversed', entity_type: 'ExpenseEntry', entity_id: record.id,
+        old_values: record.toJSON(), new_values: { reversal_id: reversal.id, reason, by: who }, ip_address: req.ip,
+      }).catch(() => {});
+    }
+    res.status(201).json(reversal);
+  } catch (error) {
+    next(error);
+  }
+};
+
 // POST /gpay — Add a GPay transfer entry
 const createGpayTransfer = async (req, res, next) => {
   try {
@@ -539,6 +580,7 @@ module.exports = {
   listReports,
   createExpense,
   deleteExpense,
+  reverseExpense,
   createGpayTransfer,
   deleteGpayTransfer,
   createBankWithdrawal,

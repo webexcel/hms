@@ -931,7 +931,7 @@ const getFormatA = async (req, res, next) => {
             created_at: { [Op.between]: [dayStart, dayEnd] },
             shift_date: { [Op.gte]: dayjs(dayStart).format('YYYY-MM-DD') },
           }
-        : { shift_date: reportDate, created_at: { [Op.between]: [dayStart, dayEnd] } },
+        : { shift_date: reportDate, shift_handover_id: null, created_at: { [Op.between]: [dayStart, dayEnd] } },
       order: [['created_at', 'ASC']],
       raw: true,
     });
@@ -946,7 +946,7 @@ const getFormatA = async (req, res, next) => {
             created_at: { [Op.between]: [dayStart, dayEnd] },
             shift_date: { [Op.gte]: dayjs(dayStart).format('YYYY-MM-DD') },
           }
-        : { shift_date: reportDate, created_at: { [Op.between]: [dayStart, dayEnd] } },
+        : { shift_date: reportDate, shift_handover_id: null, created_at: { [Op.between]: [dayStart, dayEnd] } },
       order: [['created_at', 'ASC']],
       raw: true,
     }).catch((err) => {
@@ -970,11 +970,40 @@ const getFormatA = async (req, res, next) => {
             created_at: { [Op.between]: [dayStart, dayEnd] },
             expense_date: { [Op.gte]: dayjs(dayStart).format('YYYY-MM-DD') },
           }
-        : { paid_by: 'front_office', expense_date: reportDate },
+        : { paid_by: 'front_office', expense_date: reportDate, shift_handover_id: null },
       order: [['created_at', 'ASC']],
       raw: true,
     }) : [];
+    // Expenses dated this day that a closed shift already counted (e.g. entered before a late close
+    // of the previous shift) — not counted here, only mentioned. They are still in HR's expenses.
+    let closedFoExpenses = null;
+    if (ExpenseEntry) {
+      const closed = await ExpenseEntry.findAll({
+        where: { paid_by: 'front_office', expense_date: reportDate, shift_handover_id: { [Op.ne]: null } },
+        attributes: ['amount', 'shift_handover_id'],
+        raw: true,
+      });
+      if (closed.length) {
+        const ids = [...new Set(closed.map(e => e.shift_handover_id))];
+        const reps = await ShiftHandover.findAll({ where: { id: ids }, attributes: ['report_number'], raw: true });
+        closedFoExpenses = {
+          count: closed.length,
+          amount: Math.round(closed.reduce((s, e) => s + (parseFloat(e.amount) || 0), 0) * 100) / 100,
+          reports: reps.map(r => r.report_number).filter(Boolean),
+        };
+      }
+    }
     const totalFoExpenses = Math.round(foExpenses.reduce((s, e) => s + (parseFloat(e.amount) || 0), 0) * 100) / 100;
+    // Mark expenses already reversed in a later shift (their reversal carries bill_reference REV-<id>)
+    if (foExpenses.length) {
+      const revs = await ExpenseEntry.findAll({
+        where: { bill_reference: foExpenses.map(e => `REV-${e.id}`) },
+        attributes: ['bill_reference', 'expense_date'],
+        raw: true,
+      });
+      const revOn = new Map(revs.map(r => [r.bill_reference, r.expense_date]));
+      foExpenses.forEach(e => { e.reversed_on = revOn.get(`REV-${e.id}`) || null; });
+    }
 
     // Payment method breakdown for today's non-refund payments (for cash reconciliation)
     const allPaymentsToday = await Payment.findAll({
@@ -1072,6 +1101,7 @@ const getFormatA = async (req, res, next) => {
       other_receipts_by_method: otherReceiptsByMethod,
       fo_expenses: foExpenses,
       total_fo_expenses: totalFoExpenses,
+      closed_fo_expenses: closedFoExpenses,
       collection_by_method: collectionByMethodRounded,
       cash_advances_by_method: cashAdvancesRounded,
       cash_checkout_by_method: cashCheckoutRounded,

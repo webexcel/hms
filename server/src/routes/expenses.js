@@ -1,7 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const expenseController = require('../controllers/expenseController');
-const { authenticate } = require('../middleware/auth');
+const { authenticate, authorize } = require('../middleware/auth');
 
 router.use(authenticate);
 
@@ -11,6 +11,7 @@ router.post('/format-b/save', expenseController.saveFormatB);
 router.get('/list', expenseController.listReports);
 router.post('/entry', expenseController.createExpense);
 router.delete('/entry/:id', expenseController.deleteExpense);
+router.post('/entry/:id/reverse', authorize('admin', 'manager'), expenseController.reverseExpense);
 router.post('/gpay', expenseController.createGpayTransfer);
 router.delete('/gpay/:id', expenseController.deleteGpayTransfer);
 router.post('/bank', expenseController.createBankWithdrawal);

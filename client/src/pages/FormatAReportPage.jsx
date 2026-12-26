@@ -221,6 +221,19 @@ export default function FormatAReportPage() {
     }
   };
 
+  // Expense already in a closed shift: managers reverse it — the current shift's FO expenses go down by it
+  const handleReverseFoExpense = async (e) => {
+    const reason = window.prompt(`Reverse "${e.description}" (${formatCurrency(parseFloat(e.amount))})?\n\nThe closed report stays as it is; this shift's "Expenses paid by FO" goes down by this amount.\n\nReason:`);
+    if (reason == null) return;
+    if (reason.trim().length < 3) { alert('Please give a reason'); return; }
+    try {
+      await api.post(`/expenses/entry/${e.id}/reverse`, { reason: reason.trim() });
+      fetchReport(date);
+    } catch (err) {
+      alert(err.response?.data?.message || 'Failed to reverse');
+    }
+  };
+
   const handlePrint = () => window.print();
 
   const handleAddHrHandover = async () => {
@@ -584,11 +597,29 @@ export default function FormatAReportPage() {
                         value={form.fo_expenses} />
                     </td>
                   </tr>
+                  {report?.closed_fo_expenses && (
+                    <tr style={{ fontSize: 11, color: '#94a3b8' }}>
+                      <td colSpan={2} style={{ paddingLeft: 20, fontStyle: 'italic' }}>
+                        <i className="bi bi-lock-fill me-1"></i>
+                        {report.closed_fo_expenses.count} more expense{report.closed_fo_expenses.count > 1 ? 's' : ''} dated this day ({formatCurrency(report.closed_fo_expenses.amount)}) already closed in {report.closed_fo_expenses.reports.join(', ') || 'an earlier shift'} — not counted again here. They are in HR Expenses for the day.
+                      </td>
+                    </tr>
+                  )}
                   {foExpenseList.map((e) => (
                     <tr key={`foexp-${e.id}`} style={{ fontSize: 11, color: '#64748b' }}>
                       <td style={{ paddingLeft: 20 }}>
                         → {e.description} <span style={{ color: '#94a3b8' }}>({e.category}{e.paid_to ? ` · ${e.paid_to}` : ''})</span>
-                        {(e.shift_handover_id || e.expense_report_id) ? <Locked what={e.expense_report_id ? 'also in a saved HR report' : 'it can no longer be removed'} /> : (
+                        {e.reversed_on && (
+                          <span style={{ marginLeft: 6, color: '#d97706', fontSize: 10 }}>(reversed {dayjs(e.reversed_on).format('DD MMM')})</span>
+                        )}
+                        {e.reversed_on ? null : (e.shift_handover_id || e.expense_report_id) ? (
+                          canSkipDay && parseFloat(e.amount) > 0 ? (
+                            <button className="d-print-none" style={{ marginLeft: 6, background: 'none', border: 'none', color: '#d97706', cursor: 'pointer', fontSize: 10 }}
+                              title="Reverse — this shift's FO expenses go down by this amount" onClick={() => handleReverseFoExpense(e)}>
+                              <i className="bi bi-arrow-counterclockwise"></i>
+                            </button>
+                          ) : <Locked what="a manager can reverse it" />
+                        ) : (
                           <button className="d-print-none" style={{ marginLeft: 6, background: 'none', border: 'none', color: '#dc2626', cursor: 'pointer', fontSize: 10 }}
                             title="Remove expense" onClick={() => handleDeleteFoExpense(e.id)}>
                             <i className="bi bi-x"></i>
