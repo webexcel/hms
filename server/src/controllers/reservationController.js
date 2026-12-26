@@ -167,7 +167,7 @@ const list = async (req, res, next) => {
         { model: Room, as: 'room' },
         { model: Billing, as: 'billing', include: [
           { model: BillingItem, as: 'items' },
-          { model: Payment, as: 'payments', attributes: ['id', 'amount', 'payment_type', 'payment_method', 'payment_date'], required: false },
+          { model: Payment, as: 'payments', attributes: ['id', 'amount', 'payment_type', 'payment_method', 'payment_date', 'notes'], required: false },
         ] },
         { model: OtaChannel, as: 'otaChannel', attributes: ['id', 'name', 'code'], required: false },
       ],

@@ -527,6 +527,65 @@ export default function FormatAReportPage() {
                   </tr>
                 </tbody>
               </table>
+
+              {/* Digital Transactions — under Cash Payment */}
+            {(() => {
+              const byMethod = report?.collection_by_method || {};
+              const refMethod = report?.refunds_by_method || {};
+              const upiIn = byMethod.upi || 0;
+              const upiOut = refMethod.upi || 0;
+              const cardIn = byMethod.card || 0;
+              const cardOut = refMethod.card || 0;
+              const bankIn = byMethod.bank_transfer || 0;
+              const bankOut = refMethod.bank_transfer || 0;
+              const digitalNet = (upiIn - upiOut) + (cardIn - cardOut) + (bankIn - bankOut);
+              return (
+                <div style={{ marginTop: 20 }}>
+                  <div className="fa-section-title" style={{ background: '#eff6ff', borderColor: '#2563eb' }}>
+                    <i className="bi bi-phone me-2" style={{ color: '#2563eb' }}></i>Digital Transactions
+                  </div>
+                  <table className="fa-table">
+                    <thead>
+                      <tr style={{ background: '#f1f5f9', fontSize: 11 }}>
+                        <th style={{ padding: '6px 10px' }}>Method</th>
+                        <th style={{ padding: '6px 10px', textAlign: 'right', color: '#16a34a' }}>Money In</th>
+                        <th style={{ padding: '6px 10px', textAlign: 'right', color: '#dc2626' }}>Money Out</th>
+                        <th style={{ padding: '6px 10px', textAlign: 'right' }}>Net</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      <tr>
+                        <td style={{ fontWeight: 600 }}><i className="bi bi-phone me-1" style={{ color: '#2563eb' }}></i>UPI</td>
+                        <td style={{ textAlign: 'right', color: '#16a34a', fontWeight: 600 }}>{formatCurrency(upiIn)}</td>
+                        <td style={{ textAlign: 'right', color: '#dc2626', fontWeight: 600 }}>{upiOut > 0 ? `− ${formatCurrency(upiOut)}` : '—'}</td>
+                        <td style={{ textAlign: 'right', fontWeight: 700 }}>{formatCurrency(upiIn - upiOut)}</td>
+                      </tr>
+                      <tr>
+                        <td style={{ fontWeight: 600 }}><i className="bi bi-credit-card me-1" style={{ color: '#2563eb' }}></i>Card</td>
+                        <td style={{ textAlign: 'right', color: '#16a34a', fontWeight: 600 }}>{formatCurrency(cardIn)}</td>
+                        <td style={{ textAlign: 'right', color: '#dc2626', fontWeight: 600 }}>{cardOut > 0 ? `− ${formatCurrency(cardOut)}` : '—'}</td>
+                        <td style={{ textAlign: 'right', fontWeight: 700 }}>{formatCurrency(cardIn - cardOut)}</td>
+                      </tr>
+                      <tr>
+                        <td style={{ fontWeight: 600 }}><i className="bi bi-bank me-1" style={{ color: '#2563eb' }}></i>Bank Transfer</td>
+                        <td style={{ textAlign: 'right', color: '#16a34a', fontWeight: 600 }}>{formatCurrency(bankIn)}</td>
+                        <td style={{ textAlign: 'right', color: '#dc2626', fontWeight: 600 }}>{bankOut > 0 ? `− ${formatCurrency(bankOut)}` : '—'}</td>
+                        <td style={{ textAlign: 'right', fontWeight: 700 }}>{formatCurrency(bankIn - bankOut)}</td>
+                      </tr>
+                      <tr className="fa-total-row" style={{ background: '#eff6ff' }}>
+                        <td style={{ fontWeight: 700, fontSize: 14 }}>Net Digital</td>
+                        <td style={{ textAlign: 'right', color: '#16a34a', fontWeight: 700 }}>{formatCurrency(upiIn + cardIn + bankIn)}</td>
+                        <td style={{ textAlign: 'right', color: '#dc2626', fontWeight: 700 }}>{(upiOut + cardOut + bankOut) > 0 ? `− ${formatCurrency(upiOut + cardOut + bankOut)}` : '—'}</td>
+                        <td style={{ textAlign: 'right', fontWeight: 700, fontSize: 14 }}>{formatCurrency(digitalNet)}</td>
+                      </tr>
+                    </tbody>
+                  </table>
+                  <div style={{ marginTop: 8, fontSize: 11, color: '#64748b', fontStyle: 'italic' }}>
+                    <i className="bi bi-info-circle me-1"></i>Digital transactions don't affect cash closing balance.
+                  </div>
+                </div>
+              );
+            })()}
             </div>
 
             {/* Right: Cash Given to HR */}
@@ -680,82 +739,74 @@ export default function FormatAReportPage() {
           </div>
         </div>
 
-        {/* Digital Transactions + Closing Balance — Side by Side */}
-        <div className="fa-section">
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 24, alignItems: 'stretch' }}>
-            {/* Left: Digital Transactions */}
-            {(() => {
-              const byMethod = report?.collection_by_method || {};
-              const refMethod = report?.refunds_by_method || {};
-              const upiIn = byMethod.upi || 0;
-              const upiOut = refMethod.upi || 0;
-              const cardIn = byMethod.card || 0;
-              const cardOut = refMethod.card || 0;
-              const bankIn = byMethod.bank_transfer || 0;
-              const bankOut = refMethod.bank_transfer || 0;
-              const digitalNet = (upiIn - upiOut) + (cardIn - cardOut) + (bankIn - bankOut);
-              return (
+        {/* Totals for cash + digital, and closing cash */}
+        {(() => {
+          const byMethod = report?.collection_by_method || {};
+          const refMethod = report?.refunds_by_method || {};
+          const digitalIn = (byMethod.upi || 0) + (byMethod.card || 0) + (byMethod.bank_transfer || 0);
+          const digitalOut = (refMethod.upi || 0) + (refMethod.card || 0) + (refMethod.bank_transfer || 0);
+          const digitalNet = digitalIn - digitalOut;
+          const opening = num(form.opening_balance);
+          const cashReceived = Math.round((totalIn - opening) * 100) / 100;
+          const grand = Math.round((cashReceived + digitalNet) * 100) / 100;
+          const cell = { padding: '8px 12px', textAlign: 'right', fontWeight: 600 };
+          return (
+            <div className="fa-section">
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 24, alignItems: 'stretch' }}>
                 <div>
-                  <div className="fa-section-title" style={{ background: '#eff6ff', borderColor: '#2563eb' }}>
-                    <i className="bi bi-phone me-2" style={{ color: '#2563eb' }}></i>Digital Transactions
+                  <div className="fa-section-title" style={{ background: '#f5f3ff', borderColor: '#7c3aed' }}>
+                    <i className="bi bi-calculator me-2" style={{ color: '#7c3aed' }}></i>Total — Cash + Digital
                   </div>
                   <table className="fa-table">
                     <thead>
                       <tr style={{ background: '#f1f5f9', fontSize: 11 }}>
-                        <th style={{ padding: '6px 10px' }}>Method</th>
-                        <th style={{ padding: '6px 10px', textAlign: 'right', color: '#16a34a' }}>Money In</th>
-                        <th style={{ padding: '6px 10px', textAlign: 'right', color: '#dc2626' }}>Money Out</th>
-                        <th style={{ padding: '6px 10px', textAlign: 'right' }}>Net</th>
+                        <th style={{ padding: '6px 10px' }}></th>
+                        <th style={{ padding: '6px 10px', textAlign: 'right' }}>Cash</th>
+                        <th style={{ padding: '6px 10px', textAlign: 'right' }}>Digital</th>
+                        <th style={{ padding: '6px 10px', textAlign: 'right' }}>Total</th>
                       </tr>
                     </thead>
                     <tbody>
                       <tr>
-                        <td style={{ fontWeight: 600 }}><i className="bi bi-phone me-1" style={{ color: '#2563eb' }}></i>UPI</td>
-                        <td style={{ textAlign: 'right', color: '#16a34a', fontWeight: 600 }}>{formatCurrency(upiIn)}</td>
-                        <td style={{ textAlign: 'right', color: '#dc2626', fontWeight: 600 }}>{upiOut > 0 ? `− ${formatCurrency(upiOut)}` : '—'}</td>
-                        <td style={{ textAlign: 'right', fontWeight: 700 }}>{formatCurrency(upiIn - upiOut)}</td>
+                        <td style={{ fontWeight: 600 }}>Received this shift <span style={{ fontSize: 10, color: '#64748b' }}>(without opening bal.)</span></td>
+                        <td style={cell}>{formatCurrency(cashReceived)}</td>
+                        <td style={cell}>{formatCurrency(digitalIn)}</td>
+                        <td style={{ ...cell, fontWeight: 700 }}>{formatCurrency(cashReceived + digitalIn)}</td>
                       </tr>
                       <tr>
-                        <td style={{ fontWeight: 600 }}><i className="bi bi-credit-card me-1" style={{ color: '#2563eb' }}></i>Card</td>
-                        <td style={{ textAlign: 'right', color: '#16a34a', fontWeight: 600 }}>{formatCurrency(cardIn)}</td>
-                        <td style={{ textAlign: 'right', color: '#dc2626', fontWeight: 600 }}>{cardOut > 0 ? `− ${formatCurrency(cardOut)}` : '—'}</td>
-                        <td style={{ textAlign: 'right', fontWeight: 700 }}>{formatCurrency(cardIn - cardOut)}</td>
+                        <td style={{ fontWeight: 600 }}>Refunded</td>
+                        <td style={{ ...cell, color: '#dc2626' }}>{num(form.refunded) > 0 ? `− ${formatCurrency(num(form.refunded))}` : '—'}</td>
+                        <td style={{ ...cell, color: '#dc2626' }}>{digitalOut > 0 ? `− ${formatCurrency(digitalOut)}` : '—'}</td>
+                        <td style={{ ...cell, color: '#dc2626' }}>{(num(form.refunded) + digitalOut) > 0 ? `− ${formatCurrency(num(form.refunded) + digitalOut)}` : '—'}</td>
                       </tr>
-                      <tr>
-                        <td style={{ fontWeight: 600 }}><i className="bi bi-bank me-1" style={{ color: '#2563eb' }}></i>Bank Transfer</td>
-                        <td style={{ textAlign: 'right', color: '#16a34a', fontWeight: 600 }}>{formatCurrency(bankIn)}</td>
-                        <td style={{ textAlign: 'right', color: '#dc2626', fontWeight: 600 }}>{bankOut > 0 ? `− ${formatCurrency(bankOut)}` : '—'}</td>
-                        <td style={{ textAlign: 'right', fontWeight: 700 }}>{formatCurrency(bankIn - bankOut)}</td>
-                      </tr>
-                      <tr className="fa-total-row" style={{ background: '#eff6ff' }}>
-                        <td style={{ fontWeight: 700, fontSize: 14 }}>Net Digital</td>
-                        <td style={{ textAlign: 'right', color: '#16a34a', fontWeight: 700 }}>{formatCurrency(upiIn + cardIn + bankIn)}</td>
-                        <td style={{ textAlign: 'right', color: '#dc2626', fontWeight: 700 }}>{(upiOut + cardOut + bankOut) > 0 ? `− ${formatCurrency(upiOut + cardOut + bankOut)}` : '—'}</td>
-                        <td style={{ textAlign: 'right', fontWeight: 700, fontSize: 14 }}>{formatCurrency(digitalNet)}</td>
+                      <tr className="fa-total-row" style={{ background: '#f5f3ff' }}>
+                        <td style={{ fontWeight: 700, fontSize: 14 }}>Net Collection</td>
+                        <td style={{ ...cell, fontWeight: 700 }}>{formatCurrency(cashReceived - num(form.refunded))}</td>
+                        <td style={{ ...cell, fontWeight: 700 }}>{formatCurrency(digitalNet)}</td>
+                        <td style={{ ...cell, fontWeight: 800, fontSize: 15, color: '#7c3aed' }}>{formatCurrency(grand - num(form.refunded))}</td>
                       </tr>
                     </tbody>
                   </table>
                   <div style={{ marginTop: 8, fontSize: 11, color: '#64748b', fontStyle: 'italic' }}>
-                    <i className="bi bi-info-circle me-1"></i>Digital transactions don't affect cash closing balance.
+                    <i className="bi bi-info-circle me-1"></i>Opening balance ({formatCurrency(opening)}) is last shift's cash, so it is not counted as collection.
                   </div>
                 </div>
-              );
-            })()}
 
-            {/* Right: Closing Balance */}
-            <div style={{ display: 'flex' }}>
-              <div className="fa-closing-balance" style={{ flex: 1, display: 'flex', flexDirection: 'column', justifyContent: 'center' }}>
-                <div className="fa-closing-label">CLOSING CASH BALANCE</div>
-                <div className="fa-closing-amount" style={{ color: closingBalance >= 0 ? '#16a34a' : '#dc2626' }}>
-                  {formatCurrency(closingBalance)}
-                </div>
-                <div className="fa-closing-formula">
-                  Cash In ({formatCurrency(totalIn)}) − Cash Out ({formatCurrency(totalOut)}) = {formatCurrency(closingBalance)}
+                <div style={{ display: 'flex' }}>
+                  <div className="fa-closing-balance" style={{ flex: 1, display: 'flex', flexDirection: 'column', justifyContent: 'center' }}>
+                    <div className="fa-closing-label">CLOSING CASH BALANCE</div>
+                    <div className="fa-closing-amount" style={{ color: closingBalance >= 0 ? '#16a34a' : '#dc2626' }}>
+                      {formatCurrency(closingBalance)}
+                    </div>
+                    <div className="fa-closing-formula">
+                      Cash In ({formatCurrency(totalIn)}) − Cash Out ({formatCurrency(totalOut)}) = {formatCurrency(closingBalance)}
+                    </div>
+                  </div>
                 </div>
               </div>
             </div>
-          </div>
-        </div>
+          );
+        })()}
 
         {/* Every transaction of this shift, by type and mode */}
         {!viewingReport && <ShiftBreakup report={report} openingBalance={form.opening_balance} />}

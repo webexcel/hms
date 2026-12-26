@@ -5,6 +5,27 @@ import dayjs from 'dayjs';
 
 const HOTEL_NAME = 'Hotel Udhayam International';
 const HOTEL_ADDRESS = 'Travellers Bungalow Road, Thiruchendur, Thoothukudi, Tamil Nadu 628215';
+const METHOD = { cash: 'Cash', upi: 'UPI', card: 'Card', bank_transfer: 'Bank', ota_collected: 'OTA' };
+
+// Each payment on the guest's bill with its date. Paid before the check-in day = advance.
+function paymentLines(r) {
+  const checkIn = dayjs(r.check_in_date).format('YYYY-MM-DD');
+  return (r.billing?.payments || [])
+    .filter(p => !/commission/i.test(p.notes || ''))
+    .map(p => {
+      const date = p.payment_date ? dayjs(p.payment_date) : null;
+      const refund = p.payment_type === 'refund';
+      return {
+        id: p.id,
+        date,
+        amount: (parseFloat(p.amount) || 0) * (refund ? -1 : 1),
+        method: METHOD[p.payment_method] || p.payment_method,
+        refund,
+        advance: !refund && date && date.format('YYYY-MM-DD') < checkIn,
+      };
+    })
+    .sort((a, b) => (a.date ? a.date.valueOf() : 0) - (b.date ? b.date.valueOf() : 0));
+}
 
 export default function RoomActivityPage() {
   const api = useApi();
@@ -90,13 +111,15 @@ export default function RoomActivityPage() {
       ? parseFloat(r.restaurant_charges) || 0
       : items.filter(i => i.item_type === 'restaurant').reduce((s, i) => s + (parseFloat(i.amount) || 0), 0);
     const extraBed = items.filter(i => i.item_type === 'service' && i.description && i.description.toLowerCase().includes('extra bed')).reduce((s, i) => s + (parseFloat(i.amount) || 0), 0);
+    const advance = paymentLines(r).filter(p => p.advance).reduce((s, p) => s + p.amount, 0);
     return {
+      advance: acc.advance + advance,
       payment: acc.payment + (parseFloat(billing.paid_amount) || 0),
       restaurant: acc.restaurant + restaurant,
       extra_bed: acc.extra_bed + extraBed,
       balance: acc.balance + (parseFloat(billing.balance_due) || 0),
     };
-  }, { payment: 0, restaurant: 0, extra_bed: 0, balance: 0 });
+  }, { advance: 0, payment: 0, restaurant: 0, extra_bed: 0, balance: 0 });
 
   return (
     <>
@@ -192,6 +215,13 @@ export default function RoomActivityPage() {
                           </td>
                           <td className="text-end" style={{ color: billing.paid_amount > 0 ? '#16a34a' : '#94a3b8', fontWeight: 600 }}>
                             {billing.paid_amount > 0 ? formatCurrency(billing.paid_amount) : '—'}
+                            {paymentLines(r).map(p => (
+                              <div key={p.id} style={{ fontSize: 10, fontWeight: 400, color: p.refund ? '#dc2626' : '#64748b', whiteSpace: 'nowrap' }}>
+                                {p.advance && <span style={{ fontWeight: 700, color: '#7c3aed', marginRight: 4 }}>Advance</span>}
+                                {p.refund && <span style={{ fontWeight: 700, marginRight: 4 }}>Refund</span>}
+                                {p.date ? p.date.format('DD MMM') : '—'} · {p.method} · {formatCurrency(p.amount)}
+                              </div>
+                            ))}
                           </td>
                           <td className="text-end" style={{ color: restaurant > 0 ? '#9a3412' : '#94a3b8' }}>
                             {restaurant > 0 ? formatCurrency(restaurant) : '—'}
@@ -217,7 +247,10 @@ export default function RoomActivityPage() {
                     })}
                     <tr style={{ background: '#f9fafb', fontWeight: 700 }}>
                       <td colSpan={3} style={{ paddingLeft: 20 }}>Total ({filteredRows.length} reservations)</td>
-                      <td className="text-end" style={{ color: '#16a34a' }}>{formatCurrency(totals.payment)}</td>
+                      <td className="text-end" style={{ color: '#16a34a' }}>
+                        {formatCurrency(totals.payment)}
+                        {totals.advance > 0 && <div style={{ fontSize: 10, fontWeight: 600, color: '#7c3aed' }}>Advance {formatCurrency(totals.advance)}</div>}
+                      </td>
                       <td className="text-end" style={{ color: '#9a3412' }}>{formatCurrency(totals.restaurant)}</td>
                       <td className="text-end" style={{ color: '#92400e' }}>{formatCurrency(totals.extra_bed)}</td>
                       <td colSpan={3}></td>
