@@ -10,14 +10,26 @@ const INITIAL_ORDER_FORM = {
   guest_name: '',
 };
 
+// Every category the menu_items table allows: an item in a category missing here cannot be ordered
 export const CATEGORIES = [
   { value: 'breakfast', label: 'Breakfast' },
+  { value: 'lunch', label: 'Lunch' },
   { value: 'starters', label: 'Starters' },
   { value: 'soups', label: 'Soups' },
+  { value: 'salads', label: 'Salads' },
   { value: 'main_course', label: 'Main Course' },
-  { value: 'desserts', label: 'Desserts' },
-  { value: 'beverages', label: 'Beverages' },
+  { value: 'rice_biryani', label: 'Rice & Biryani' },
+  { value: 'indian_breads', label: 'Indian Breads' },
+  { value: 'indian_curries', label: 'Indian Curries' },
+  { value: 'gravy', label: 'Gravy' },
+  { value: 'chinese', label: 'Chinese' },
+  { value: 'dinner', label: 'Dinner' },
   { value: 'snacks', label: 'Snacks' },
+  { value: 'evening_snacks', label: 'Evening Snacks' },
+  { value: 'desserts', label: 'Desserts' },
+  { value: 'juices_shakes', label: 'Juices & Shakes' },
+  { value: 'hot_beverages', label: 'Hot Beverages' },
+  { value: 'beverages', label: 'Beverages' },
 ];
 
 export function useRestaurant() {
