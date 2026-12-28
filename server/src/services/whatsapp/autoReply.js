@@ -123,6 +123,7 @@ async function handle(db, m, row) {
         where: {
           recipient_phone: phone,
           message_type: ['auto_menu', 'chat_reply'],
+          status: { [Op.ne]: 'failed' }, // the guest never saw a failed one
           created_at: { [Op.gte]: new Date(Date.now() - DAY_MS) },
         },
       });
