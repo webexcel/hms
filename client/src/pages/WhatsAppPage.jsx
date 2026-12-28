@@ -5,6 +5,7 @@ import { Modal } from 'react-bootstrap';
 import useDocumentTitle from '../hooks/useDocumentTitle';
 import { useApi } from '../hooks/useApi';
 import { useAuth } from '../context/AuthContext';
+import ChatsTab from '../features/whatsapp/ChatsTab';
 import { refreshWhatsAppStatus } from '../features/whatsapp/useWhatsAppStatus';
 
 const STATUS = {
@@ -325,7 +326,7 @@ export default function WhatsAppPage() {
   const { get } = useApi();
   const { user } = useAuth();
   const canEdit = ['admin', 'manager'].includes(user?.role);
-  const [tab, setTab] = useState('messages');
+  const [tab, setTab] = useState('chats');
   const [settings, setSettings] = useState(null);
 
   useEffect(() => {
@@ -343,12 +344,13 @@ export default function WhatsAppPage() {
         </div>
       )}
       <ul className="nav nav-tabs mb-3">
-        <li className="nav-item"><button className={`nav-link ${tab === 'messages' ? 'active' : ''}`} onClick={() => setTab('messages')}><i className="bi bi-chat-dots me-1"></i>Messages</button></li>
+        <li className="nav-item"><button className={`nav-link ${tab === 'chats' ? 'active' : ''}`} onClick={() => setTab('chats')}><i className="bi bi-whatsapp me-1"></i>Chats</button></li>
+        <li className="nav-item"><button className={`nav-link ${tab === 'messages' ? 'active' : ''}`} onClick={() => setTab('messages')}><i className="bi bi-send me-1"></i>Sent messages</button></li>
         <li className="nav-item"><button className={`nav-link ${tab === 'settings' ? 'active' : ''}`} onClick={() => setTab('settings')}><i className="bi bi-sliders me-1"></i>Settings</button></li>
       </ul>
-      {tab === 'messages'
-        ? <MessagesTab types={settings.types} />
-        : <SettingsTab settings={settings} setSettings={setSettings} canEdit={canEdit} />}
+      {tab === 'chats' && <ChatsTab />}
+      {tab === 'messages' && <MessagesTab types={settings.types} />}
+      {tab === 'settings' && <SettingsTab settings={settings} setSettings={setSettings} canEdit={canEdit} />}
     </div>
   );
 }

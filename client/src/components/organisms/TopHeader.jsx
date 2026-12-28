@@ -3,6 +3,7 @@ import { useSidebar } from '../../context/SidebarContext';
 import { useAuth } from '../../context/AuthContext';
 import { useTheme } from '../../context/ThemeContext';
 import useDocumentTitle from '../../hooks/useDocumentTitle';
+import WhatsAppUnreadButton from '../../features/whatsapp/WhatsAppUnreadButton';
 import { capitalize } from '../../utils/formatters';
 
 const PAGE_TITLES = {
@@ -56,6 +57,7 @@ export default function TopHeader() {
         >
           <i className={`bi ${theme === 'light' ? 'bi-moon' : 'bi-sun'}`}></i>
         </button>
+        {['admin', 'manager', 'front_desk'].includes(user?.role) && <WhatsAppUnreadButton />}
         <button className="header-icon-btn" title="Notifications">
           <i className="bi bi-bell"></i>
         </button>

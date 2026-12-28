@@ -1548,6 +1548,31 @@ function defineTenantModels(sequelize) {
   WhatsAppMessage.belongsTo(Reservation, { foreignKey: 'reservation_id', as: 'reservation', constraints: false });
   WhatsAppMessage.belongsTo(User, { foreignKey: 'created_by', as: 'creator', constraints: false });
 
+  // ─── WhatsAppIncoming ──────────────────────────────────────────────
+  // One row per WhatsApp message a guest sends to the hotel.
+  const WhatsAppIncoming = sequelize.define('WhatsAppIncoming', {
+    id: { type: DataTypes.INTEGER, primaryKey: true, autoIncrement: true },
+    from_phone: { type: DataTypes.STRING(20), allowNull: false },
+    profile_name: { type: DataTypes.STRING(150), allowNull: true },
+    guest_id: { type: DataTypes.INTEGER, allowNull: true },
+    message_type: { type: DataTypes.STRING(20), allowNull: false },
+    body: { type: DataTypes.TEXT, allowNull: true },
+    wa_message_id: { type: DataTypes.STRING(120), allowNull: false },
+    received_at: { type: DataTypes.DATE, allowNull: false },
+    read_at: { type: DataTypes.DATE, allowNull: true },
+    read_by: { type: DataTypes.INTEGER, allowNull: true },
+  }, {
+    tableName: 'whatsapp_incoming',
+    // Emoji in guests' messages need utf8mb4
+    charset: 'utf8mb4',
+    indexes: [
+      { unique: true, fields: ['wa_message_id'], name: 'whatsapp_incoming_wa_message_id_unique' },
+      { fields: ['from_phone'] },
+      { fields: ['read_at'] },
+    ],
+  });
+  WhatsAppIncoming.belongsTo(Guest, { foreignKey: 'guest_id', as: 'guest', constraints: false });
+
   // ─── HotelSetting ─────────────────────────────────────────────────
   const HotelSetting = sequelize.define('HotelSetting', {
     id: {
@@ -2272,6 +2297,7 @@ function defineTenantModels(sequelize) {
     CheckoutHistory,
     HotelSetting,
     WhatsAppMessage,
+    WhatsAppIncoming,
     AuditLog,
     RefreshToken,
     OtaChannel,

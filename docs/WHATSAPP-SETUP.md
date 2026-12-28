@@ -37,9 +37,27 @@ Restart the server. Redis is optional: if Redis is running, failed sends are ret
 
 Until a message type has an approved template, it goes out as plain text. WhatsApp delivers plain text only to people who messaged the hotel in the last 24 hours. Everyone else gets nothing, and the PMS shows the message as failed with Meta's reason.
 
-## 4. Day to day
+## 4. Receiving guest messages (Chats tab)
 
-- **Messages tab**: every message, with status Queued, Sent or Failed, and the reason for any failure. A failed message has a **Resend** button.
+1. Use a Meta app that belongs to the hotel. An app has one default webhook address, so pointing an app that another product uses (for example SchoolTree) at the PMS would stop that product's messages.
+2. Add to the server's `.env`, then restart the server:
+   ```
+   WHATSAPP_APP_SECRET=<App settings → Basic → App secret>
+   WHATSAPP_VERIFY_TOKEN=<any long random text you choose>
+   WHATSAPP_TENANT=<hotel slug; only if the server runs several hotels>
+   ```
+3. In the Meta app, open **WhatsApp → Configuration**. Set the callback URL to `https://<your-domain>/api/v1/webhooks/whatsapp`, type the same verify token, and click **Verify and save**.
+4. Under **Webhook fields**, subscribe to **messages**. This covers guest messages and the delivered/read ticks.
+5. **Publish** the app in the Meta dashboard. Until it is published, Meta sends only dashboard test events, not real messages, even from the app's own admins.
+6. Send a WhatsApp message to the hotel's number. It appears in **WhatsApp → Chats** within about 10 seconds.
+
+Staff can reply for 24 hours after the guest's last message. After that, WhatsApp allows only approved templates until the guest writes again. Photos, voice messages and documents show as a label; the files are not downloaded.
+
+## 5. Day to day
+
+- **Chats tab**: guest messages and replies. The WhatsApp icon in the header shows how many are unread.
+
+- **Sent messages tab**: every message, with status Queued, Sent, Delivered, Read or Failed, and the reason for any failure. A failed message has a **Resend** button.
 - **Reservations list**: the green WhatsApp icon sends the booking confirmation.
 - **Invoice page**: the **Send on WhatsApp** button sends the bill summary.
 - Common failure reasons:

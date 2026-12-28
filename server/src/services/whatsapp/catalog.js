@@ -96,6 +96,14 @@ const CATALOG = {
     ],
     suggested: `Shift handover {{1}} ({{2}} shift)\n\nOutgoing: {{3}}\nIncoming: {{4}}\nCash in hand: {{5}}\nCollections: {{6}}\nOccupied rooms: {{7}}\nPending check-ins: {{8}}\nPending check-outs: {{9}}\nOutstanding bills: {{10}}`,
   },
+  chat_reply: {
+    label: 'Reply to guest',
+    audience: 'guest',
+    when: 'Staff reply in the Chats tab',
+    hidden: true,
+    text: (d) => d.text,
+    params: () => [],
+  },
   test: {
     label: 'Test message',
     audience: 'staff',
