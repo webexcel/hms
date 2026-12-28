@@ -136,6 +136,30 @@ const create = async (req, res, next) => {
         isBackfill = others.some((g) => faKey(g) > faKey(handover));
       }
     }
+    if (isBackfill) {
+      // Close only that date's entries and money (what its report shows), so the current shift
+      // doesn't count them again
+      try {
+        const { HrHandover, OtherReceipt, ExpenseEntry, RestaurantOrder } = req.db;
+        const day = ymd(handover.shift_date);
+        const prev = await ShiftHandover.findOne({
+          where: { id: { [Op.ne]: handover.id } }, order: [['created_at', 'DESC']], raw: true,
+        });
+        const tag = { shift_handover_id: handover.id };
+        const start = backfillStart(prev, day);
+        const inDay = { [Op.between]: [start, dayjs(day).endOf('day').toDate()] };
+        const where = { shift_date: day, shift_handover_id: null, created_at: { [Op.gte]: start } };
+        await Payment.update(tag, { where: { shift_handover_id: null, payment_date: inDay } });
+        await RestaurantOrder.update(tag, {
+          where: { room_id: null, payment_status: 'paid', status: { [Op.ne]: 'cancelled' }, shift_handover_id: null, created_at: inDay },
+        });
+        if (HrHandover) await HrHandover.update(tag, { where });
+        if (ExpenseEntry) await ExpenseEntry.update(tag, { where: { paid_by: 'front_office', expense_date: day, shift_handover_id: null } });
+        if (OtherReceipt) await OtherReceipt.update(tag, { where });
+      } catch (e) {
+        logger.error(`Format A ${reportNumber}: could not mark past-date entries as closed: ${e.message}`);
+      }
+    }
     try {
       if (isBackfill) throw new Error('skip-tagging-backfill');
       const { RestaurantOrder, HrHandover, GpayTransfer, Payment } = req.db;
@@ -588,6 +612,12 @@ const findLastRealClose = async (ShiftHandover, beforeId = null) => {
   return recent.find((h) => isRealFaClose(h, recent)) || null;
 };
 
+// Where a past-date report starts: that day's midnight, or the last saved close if it was made that day
+const backfillStart = (lastHandover, reportDate) => {
+  const t = lastHandover?.created_at || lastHandover?.createdAt;
+  return t && ymd(t) === reportDate ? new Date(t) : dayjs(reportDate).startOf('day').toDate();
+};
+
 const getFormatA = async (req, res, next) => {
   try {
     const { Room, Guest, Reservation, Payment, Billing, RestaurantOrder, ShiftHandover } = req.db;
@@ -620,15 +650,26 @@ const getFormatA = async (req, res, next) => {
     }
     if (isCurrentShift) dayEnd = dayjs().endOf('day').toDate();
     let dayStart = todayStart;
+    // Money already counted in a past-date report saved since the last real close is left out
+    let notInBackfill = {};
     if (isCurrentShift) {
       const lastClose = await findLastRealClose(ShiftHandover);
       const lastCloseTime = lastClose && (lastClose.created_at || lastClose.createdAt);
-      if (lastCloseTime) dayStart = new Date(lastCloseTime);
-    } else {
-      const lastHandoverTime = lastHandover?.created_at || lastHandover?.createdAt;
-      if (lastHandoverTime && dayjs(lastHandoverTime).format('YYYY-MM-DD') === reportDate) {
-        dayStart = new Date(lastHandoverTime);
+      if (lastCloseTime) {
+        dayStart = new Date(lastCloseTime);
+        const backfills = await ShiftHandover.findAll({
+          where: { report_number: { [Op.regexp]: '^FA-[0-9]+$' }, id: { [Op.gt]: lastClose.id } },
+          attributes: ['id'], raw: true,
+        });
+        if (backfills.length) {
+          notInBackfill = { [Op.and]: [{ [Op.or]: [
+            { shift_handover_id: null },
+            { shift_handover_id: { [Op.notIn]: backfills.map((b) => b.id) } },
+          ] }] };
+        }
       }
+    } else {
+      dayStart = backfillStart(lastHandover, reportDate);
     }
     // Payments: by payment_date in the window. For the current shift also include payments
     // ENTERED since the last close but dated earlier (e.g. backdated check-in advances).
@@ -636,7 +677,7 @@ const getFormatA = async (req, res, next) => {
       ? { [Op.or]: [
           { payment_date: { [Op.between]: [dayStart, dayEnd] } },
           { created_at: { [Op.between]: [dayStart, dayEnd] } },
-        ] }
+        ], ...notInBackfill }
       : { payment_date: { [Op.between]: [dayStart, dayEnd] } };
 
     // 1. Room-wise status with guest details
@@ -848,7 +889,7 @@ const getFormatA = async (req, res, next) => {
           ? { [Op.or]: [
               { paid_at: { [Op.between]: [dayStart, dayEnd] } },
               { paid_at: null, created_at: { [Op.between]: [dayStart, dayEnd] } },
-            ] }
+            ], ...notInBackfill }
           : { created_at: { [Op.between]: [dayStart, dayEnd] } }),
         status: { [Op.ne]: 'cancelled' },
         room_id: null,
@@ -931,7 +972,8 @@ const getFormatA = async (req, res, next) => {
             created_at: { [Op.between]: [dayStart, dayEnd] },
             shift_date: { [Op.gte]: dayjs(dayStart).format('YYYY-MM-DD') },
           }
-        : { shift_date: reportDate, shift_handover_id: null, created_at: { [Op.between]: [dayStart, dayEnd] } },
+        // Past date: an entry belongs to the date it was recorded for, even when typed in days later
+        : { shift_date: reportDate, shift_handover_id: null, created_at: { [Op.gte]: dayStart } },
       order: [['created_at', 'ASC']],
       raw: true,
     });
@@ -946,7 +988,8 @@ const getFormatA = async (req, res, next) => {
             created_at: { [Op.between]: [dayStart, dayEnd] },
             shift_date: { [Op.gte]: dayjs(dayStart).format('YYYY-MM-DD') },
           }
-        : { shift_date: reportDate, shift_handover_id: null, created_at: { [Op.between]: [dayStart, dayEnd] } },
+        // Past date: an entry belongs to the date it was recorded for, even when typed in days later
+        : { shift_date: reportDate, shift_handover_id: null, created_at: { [Op.gte]: dayStart } },
       order: [['created_at', 'ASC']],
       raw: true,
     }).catch((err) => {
