@@ -40,6 +40,7 @@ Until a message type has an approved template, it goes out as plain text. WhatsA
 ## 4. Receiving guest messages (Chats tab)
 
 1. Use a Meta app that belongs to the hotel. An app has one default webhook address, so pointing an app that another product uses (for example SchoolTree) at the PMS would stop that product's messages.
+   In production, first create the table once: `mysql -u <db_user> -p hotel_udhayam < scripts/add_whatsapp_incoming.sql`. Without it, the Chats tab cannot load.
 2. Add to the server's `.env`, then restart the server:
    ```
    WHATSAPP_APP_SECRET=<App settings → Basic → App secret>
