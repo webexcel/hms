@@ -11,8 +11,8 @@ export const hotelInfo = {
   phone: '04639-242566',
   mobile: '+91 9884404292',
   // Number the website's WhatsApp button opens: country code + number, digits only.
-  // Change it to the hotel's WhatsApp Business number once that is live, so chats reach the PMS.
-  whatsapp: '919884404292',
+  // This is the landline, connected to the WhatsApp API: chats reach the PMS (WhatsApp → Chats).
+  whatsapp: '914639242566',
   email: 'udhayam.intl@gmail.com',
   website: 'www.udhayaminternational.com',
   checkIn: '12:00 PM',
