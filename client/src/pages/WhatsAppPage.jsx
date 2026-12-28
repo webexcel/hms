@@ -15,7 +15,7 @@ const STATUS = {
   read: { bg: '#cffafe', fg: '#155e75', label: 'Read' },
   failed: { bg: '#fee2e2', fg: '#991b1b', label: 'Failed' },
 };
-const TRIGGER = { auto: 'Automatic', manual: 'Sent by staff', resend: 'Resent', test: 'Test' };
+const TRIGGER = { auto: 'Automatic', manual: 'Sent by staff', resend: 'Resent', test: 'Test', bot: 'Automatic reply' };
 const fmtPhone = (p) => (p && /^91\d{10}$/.test(p) ? `+91 ${p.slice(2, 7)} ${p.slice(7)}` : p);
 
 function Badge({ status }) {
@@ -185,6 +185,7 @@ function SettingsTab({ settings, setSettings, canEdit }) {
   const { put, post } = useApi();
   const [form, setForm] = useState(() => ({
     enabled: settings.enabled,
+    auto_reply: settings.auto_reply,
     language: settings.language,
     staff_numbers: settings.staff_numbers.join(', '),
     types: settings.types.map(t => ({ type: t.type, enabled: t.enabled, template: t.template })),
@@ -223,6 +224,12 @@ function SettingsTab({ settings, setSettings, canEdit }) {
                 <label className="form-check-label fw-bold" htmlFor="wa-on">Send WhatsApp messages automatically</label>
               </div>
               <small className="text-muted">Turn off to stop every automatic message. Staff can still send by hand.</small>
+              <div className="form-check form-switch mt-3" style={{ fontSize: 16 }}>
+                <input className="form-check-input" type="checkbox" id="wa-auto-reply" checked={form.auto_reply} disabled={!canEdit}
+                  onChange={e => setForm(f => ({ ...f, auto_reply: e.target.checked }))} />
+                <label className="form-check-label fw-bold" htmlFor="wa-auto-reply">Reply to guests with a menu</label>
+              </div>
+              <small className="text-muted">A guest who starts a chat gets three buttons: Room service, My bill, Talk to reception.</small>
             </div>
             <div style={{ fontSize: 12 }} className="text-muted text-end">
               Phone number ID {settings.phone_number_id || '-'}<br />Business ID {settings.business_id || '-'}

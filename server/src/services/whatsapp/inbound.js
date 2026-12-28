@@ -4,6 +4,7 @@
  */
 const { Op } = require('sequelize');
 const { getMasterTenant, getTenantModels } = require('../../config/connectionManager');
+const { autoReply } = require('./autoReply');
 const logger = require('../../utils/logger');
 
 const RANK = { queued: 0, sent: 1, delivered: 2, read: 3 };
@@ -61,7 +62,7 @@ async function saveIncoming(db, m, profileName) {
   if (await db.WhatsAppIncoming.findOne({ where: { wa_message_id: m.id }, attributes: ['id'] })) return;
   const guest = await findGuest(db, m.from);
   try {
-    await db.WhatsAppIncoming.create({
+    const row = await db.WhatsAppIncoming.create({
       from_phone: m.from,
       profile_name: profileName ? String(profileName).slice(0, 150) : null,
       guest_id: guest?.id || null,
@@ -70,6 +71,7 @@ async function saveIncoming(db, m, profileName) {
       wa_message_id: m.id,
       received_at: m.timestamp ? new Date(Number(m.timestamp) * 1000) : new Date(),
     });
+    await autoReply(db, m, row);
   } catch (err) {
     if (err.name !== 'SequelizeUniqueConstraintError') throw err;
   }

@@ -53,6 +53,15 @@ Until a message type has an approved template, it goes out as plain text. WhatsA
 
 Staff can reply for 24 hours after the guest's last message. After that, WhatsApp allows only approved templates until the guest writes again. Photos, voice messages and documents show as a label; the files are not downloaded.
 
+### Automatic menu
+
+Turn on **Reply to guests with a menu** in the Settings tab and save. It is off by default, and separate from the automatic messages switch.
+
+- A guest who starts a chat, or types "menu", gets three buttons. The menu is not repeated for 24 hours, or sent into a chat staff have replied to in that time.
+- **Room service**: asks the guest to type what they need. Staff answer in Chats.
+- **My bill**: total, paid and balance, only for a checked-in guest writing from the number on their guest record. For bookings paid through an OTA, and groups with other guests, reception is asked to answer instead.
+- **Talk to reception**: tells the guest reception will reply. Staff answer in Chats.
+
 ## 5. Day to day
 
 - **Chats tab**: guest messages and replies. The WhatsApp icon in the header shows how many are unread.

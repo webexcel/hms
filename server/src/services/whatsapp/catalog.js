@@ -104,6 +104,28 @@ const CATALOG = {
     text: (d) => d.text,
     params: () => [],
   },
+  auto_menu: {
+    label: 'Welcome menu',
+    audience: 'guest',
+    when: 'A guest starts a chat or types "menu"',
+    hidden: true,
+    text: () => `Welcome to ${HOTEL}! How can we help you?\n\nChoose an option below, or type your question.`,
+    params: () => [],
+    // WhatsApp allows at most 3 buttons, 20 characters each
+    buttons: [
+      { id: 'menu_service', title: 'Room service' },
+      { id: 'menu_bill', title: 'My bill' },
+      { id: 'menu_reception', title: 'Talk to reception' },
+    ],
+  },
+  auto_answer: {
+    label: 'Automatic answer',
+    audience: 'guest',
+    when: 'A guest picks a menu option',
+    hidden: true,
+    text: (d) => d.text,
+    params: () => [],
+  },
   test: {
     label: 'Test message',
     audience: 'staff',

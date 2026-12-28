@@ -91,7 +91,7 @@ const getChat = async (req, res, next) => {
         at: m.sent_at || m.created_at || m.createdAt,
         status: m.status,
         error: m.error,
-        by: m.creator ? (m.creator.full_name || m.creator.username) : null,
+        by: m.creator ? (m.creator.full_name || m.creator.username) : (m.trigger === 'bot' ? 'Automatic reply' : null),
       })),
     ].sort((a, b) => new Date(a.at) - new Date(b.at)).slice(-THREAD_LIMIT);
 
