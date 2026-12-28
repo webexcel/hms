@@ -59,6 +59,7 @@ Staff can reply for 24 hours after the guest's last message. After that, WhatsAp
 Turn on **Reply to guests with a menu** in the Settings tab and save. It is off by default, and separate from the automatic messages switch.
 
 - A guest who starts a chat, or types "menu", gets three buttons. The menu is not repeated for 24 hours, or sent into a chat staff have replied to in that time.
+- Someone who writes from the website's WhatsApp button gets a welcome message instead, asking for dates, guests and rooms. It is sent once in 24 hours, and the enquiry stays unread in Chats for reception. A checked-in guest gets the normal menu.
 - **Room service**: asks the guest to type what they need. Staff answer in Chats. With food orders on (below), a checked-in guest gets the restaurant menu instead.
 - **My bill**: total, paid and balance, only for a checked-in guest writing from the number on their guest record. For bookings paid through an OTA, and groups with other guests, reception is asked to answer instead.
 - **Talk to reception**: tells the guest reception will reply. Staff answer in Chats.

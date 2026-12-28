@@ -232,7 +232,7 @@ function SettingsTab({ settings, setSettings, canEdit }) {
                   onChange={e => setForm(f => ({ ...f, auto_reply: e.target.checked }))} />
                 <label className="form-check-label fw-bold" htmlFor="wa-auto-reply">Reply to guests with a menu</label>
               </div>
-              <small className="text-muted">A guest who starts a chat gets three buttons: Room service, My bill, Talk to reception.</small>
+              <small className="text-muted">A guest who starts a chat gets three buttons: Room service, My bill, Talk to reception. Someone writing from the website gets a welcome message instead.</small>
               <div className="form-check form-switch mt-3" style={{ fontSize: 16 }}>
                 <input className="form-check-input" type="checkbox" id="wa-food" checked={form.food_orders} disabled={!canEdit || !settings.food_page_ready}
                   onChange={e => setForm(f => ({ ...f, food_orders: e.target.checked }))} />

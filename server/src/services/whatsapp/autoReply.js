@@ -16,6 +16,8 @@ const MAX_AGE_MS = 60 * 60 * 1000; // Meta can deliver late after an outage; don
 const BUTTONS = CATALOG.auto_menu.buttons;
 const MENU_WORDS = ['menu', 'help'];
 const FOOD_WORDS = ['food', 'food menu', 'order food', 'order'];
+// Start of the message the website's WhatsApp button fills in (website/src/components/layout/WhatsAppButton.jsx)
+const WEBSITE_TEXT = 'hello, i have a question about hotel udhayam international';
 const BILL_AT_DESK = 'Our reception team will help you with your bill and reply here shortly.';
 
 const rs = (n) => `Rs. ${(Math.round(n * 100) / 100).toLocaleString('en-IN')}`;
@@ -30,6 +32,8 @@ function chosenAction(m) {
   if (FOOD_WORDS.includes(text)) return 'menu_service';
   return BUTTONS.find(b => b.title.toLowerCase() === text)?.id || null;
 }
+
+const fromWebsite = (m) => m.type === 'text' && String(m.text?.body || '').trim().toLowerCase().startsWith(WEBSITE_TEXT);
 
 /** The bill as text, or null when reception should answer instead. */
 async function billText(db, { guestIds, stays }) {
@@ -116,17 +120,21 @@ async function handle(db, m, row) {
   if (menuInProgress.has(phone)) return;
   menuInProgress.add(phone);
   try {
-    if (action !== 'menu') {
-      const recent = await db.WhatsAppMessage.count({
-        where: {
-          recipient_phone: phone,
-          message_type: ['auto_menu', 'chat_reply'],
-          status: { [Op.ne]: 'failed' }, // the guest never saw a failed one
-          created_at: { [Op.gte]: new Date(Date.now() - DAY_MS) },
-        },
-      });
-      if (recent) return;
+    const sentToday = (types) => db.WhatsAppMessage.count({
+      where: {
+        recipient_phone: phone,
+        message_type: types,
+        status: { [Op.ne]: 'failed' }, // the guest never saw a failed one
+        created_at: { [Op.gte]: new Date(Date.now() - DAY_MS) },
+      },
+    });
+    // Website visitors are asking about a stay, so they get a welcome instead of the guest menu.
+    // The message stays unread: reception answers the enquiry.
+    if (fromWebsite(m) && !(await currentStays(db, phone)).stays.length) {
+      if (!(await sentToday(['auto_welcome', 'chat_reply']))) await send('auto_welcome', {});
+      return;
     }
+    if (action !== 'menu' && await sentToday(['auto_menu', 'auto_welcome', 'chat_reply'])) return;
     await send('auto_menu', {});
   } finally {
     menuInProgress.delete(phone);

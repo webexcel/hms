@@ -1,5 +1,7 @@
 import { hotelInfo } from '../../data/hotelInfo';
 
+// The server recognises this text and answers with the website welcome
+// (WEBSITE_TEXT in server/src/services/whatsapp/autoReply.js): change both together.
 const text = 'Hello, I have a question about Hotel Udhayam International.';
 const href = `https://wa.me/${hotelInfo.whatsapp}?text=${encodeURIComponent(text)}`;
 
