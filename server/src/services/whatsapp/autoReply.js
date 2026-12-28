@@ -5,6 +5,8 @@
 const { Op } = require('sequelize');
 const messenger = require('./messenger');
 const { CATALOG } = require('./catalog');
+const { currentStays } = require('./guestStays');
+const foodOrders = require('./foodOrders');
 const { owedByOta } = require('../../utils/groupPayments');
 const logger = require('../../utils/logger');
 
@@ -13,6 +15,7 @@ const MAX_AGE_MS = 60 * 60 * 1000; // Meta can deliver late after an outage; don
 
 const BUTTONS = CATALOG.auto_menu.buttons;
 const MENU_WORDS = ['menu', 'help'];
+const FOOD_WORDS = ['food', 'food menu', 'order food', 'order'];
 const BILL_AT_DESK = 'Our reception team will help you with your bill and reply here shortly.';
 
 const rs = (n) => `Rs. ${(Math.round(n * 100) / 100).toLocaleString('en-IN')}`;
@@ -24,28 +27,8 @@ function chosenAction(m) {
   if (m.type !== 'text') return null;
   const text = String(m.text?.body || '').trim().toLowerCase().replace(/[.!?]+$/, '');
   if (MENU_WORDS.includes(text)) return 'menu';
+  if (FOOD_WORDS.includes(text)) return 'menu_service';
   return BUTTONS.find(b => b.title.toLowerCase() === text)?.id || null;
-}
-
-/**
- * Checked-in reservations of the guest who owns this number. The full number must match,
- * country code included, because the answer can contain the guest's bill.
- */
-async function currentStays(db, phone) {
-  const { fn, col, where } = db.sequelize;
-  const digits = [' ', '-', '(', ')'].reduce((e, ch) => fn('REPLACE', e, ch, ''), col('phone'));
-  const candidates = await db.Guest.findAll({
-    where: where(digits, { [Op.like]: `%${phone.slice(-10)}` }),
-    attributes: ['id', 'phone'],
-  });
-  const guestIds = candidates.filter(g => messenger.normalizePhone(g.phone) === phone).map(g => g.id);
-  if (!guestIds.length) return { guestIds, stays: [] };
-  const stays = await db.Reservation.findAll({
-    where: { guest_id: guestIds, status: 'checked_in' },
-    include: [{ model: db.Room, as: 'room' }, { model: db.Billing, as: 'billing' }],
-    order: [['id', 'ASC']],
-  });
-  return { guestIds, stays };
 }
 
 /** The bill as text, or null when reception should answer instead. */
@@ -94,6 +77,21 @@ async function handle(db, m, row) {
   if (action === 'menu_service') {
     const { stays } = await currentStays(db, phone);
     const rooms = stays.map(s => s.room?.room_number).filter(Boolean).join(', ');
+    const link = rooms && foodOrders.orderLink(phone);
+    if (link && settings.food_orders) {
+      if (foodOrders.isOpen(settings)) {
+        const sent = await send('auto_answer', {
+          text: `See our menu and order food to Room ${rooms} here:\n${link}\n\nThis link is only for you, so please don't share it. For anything else, such as towels or water, type it here and our team will reply.`,
+        });
+        // Fully answered; anything the guest types next shows as unread
+        if (sent) await row.update({ read_at: new Date() });
+      } else {
+        await send('auto_answer', {
+          text: `Our kitchen takes orders from ${foodOrders.hoursText(settings)}. For anything else, please type what you need for Room ${rooms} and our team will reply here.`,
+        });
+      }
+      return;
+    }
     await send('auto_answer', {
       text: rooms
         ? `Please type what you need for Room ${rooms}, for example towels, water or a food order. Our team will reply here.`

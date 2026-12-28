@@ -34,6 +34,7 @@ const banquetRoutes = require('./routes/banquet');
 const otaRoutes = require('./routes/ota');
 const whatsappRoutes = require('./routes/whatsapp');
 const whatsappWebhookRoutes = require('./routes/whatsappWebhook');
+const foodOrderRoutes = require('./routes/foodOrder');
 
 const app = express();
 
@@ -45,6 +46,9 @@ app.use(helmet({
   contentSecurityPolicy: false,
   crossOriginEmbedderPolicy: false,
 }));
+
+// Guest food order page (before CORS: see the route file)
+app.use('/order', foodOrderRoutes);
 
 // CORS configuration
 const allowedOrigins = process.env.NODE_ENV === 'production'

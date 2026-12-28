@@ -4,6 +4,7 @@ import { useAuth } from '../../context/AuthContext';
 import { useTheme } from '../../context/ThemeContext';
 import useDocumentTitle from '../../hooks/useDocumentTitle';
 import WhatsAppUnreadButton from '../../features/whatsapp/WhatsAppUnreadButton';
+import GuestOrdersButton from '../../features/restaurant/components/GuestOrdersButton';
 import { capitalize } from '../../utils/formatters';
 
 const PAGE_TITLES = {
@@ -57,6 +58,7 @@ export default function TopHeader() {
         >
           <i className={`bi ${theme === 'light' ? 'bi-moon' : 'bi-sun'}`}></i>
         </button>
+        {['admin', 'manager', 'restaurant'].includes(user?.role) && <GuestOrdersButton />}
         {['admin', 'manager', 'front_desk'].includes(user?.role) && <WhatsAppUnreadButton />}
         <button className="header-icon-btn" title="Notifications">
           <i className="bi bi-bell"></i>

@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { useApi } from '../../../hooks/useApi';
 import { capitalize } from '../../../utils/formatters';
 import toast from 'react-hot-toast';
+import { GUEST_ORDERS_CHANGED, recheckGuestOrders } from '../components/GuestOrdersButton';
 
 const INITIAL_ORDER_FORM = {
   room_id: '',
@@ -74,6 +75,19 @@ export function useRestaurant() {
   useEffect(() => {
     fetchData();
   }, []);
+
+  // A guest ordered from WhatsApp: refresh the list only, so an order being typed is not disturbed
+  useEffect(() => {
+    const refresh = () => {
+      api.get('/restaurant/orders').then((res) => {
+        const list = res.data?.data || res.data || [];
+        setOrders(list);
+        setStats((s) => ({ ...s, pendingOrders: list.filter((o) => o.status === 'pending').length }));
+      }).catch(() => {});
+    };
+    window.addEventListener(GUEST_ORDERS_CHANGED, refresh);
+    return () => window.removeEventListener(GUEST_ORDERS_CHANGED, refresh);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ---- Order Form Handlers ----
 
@@ -231,6 +245,7 @@ export function useRestaurant() {
       await api.put(`/restaurant/orders/${orderId}/status`, { status });
       toast.success(`Order status updated to ${capitalize(status)}`);
       fetchData();
+      recheckGuestOrders();
     } catch {
       toast.error('Failed to update order status');
     }

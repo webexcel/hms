@@ -28,6 +28,10 @@ const getSettings = async (req, res, next) => {
       business_id: mask(process.env.WHATSAPP_BUSINESS_ID),
       enabled: settings.enabled,
       auto_reply: settings.auto_reply,
+      food_orders: settings.food_orders,
+      food_from: settings.food_from,
+      food_to: settings.food_to,
+      food_page_ready: !!process.env.PUBLIC_API_URL,
       language: settings.language,
       staff_numbers: settings.staff_numbers,
       types,
@@ -40,11 +44,11 @@ const getSettings = async (req, res, next) => {
 // PUT /whatsapp/settings
 const updateSettings = async (req, res, next) => {
   try {
-    const { enabled, auto_reply, language, staff_numbers, types } = req.body;
+    const { enabled, auto_reply, food_orders, food_from, food_to, language, staff_numbers, types } = req.body;
     const typeMap = Array.isArray(types)
       ? Object.fromEntries(types.map(t => [t.type, { enabled: t.enabled, template: t.template }]))
       : types;
-    await messenger.saveSettings(req.db, { enabled, auto_reply, language, staff_numbers, types: typeMap });
+    await messenger.saveSettings(req.db, { enabled, auto_reply, food_orders, food_from, food_to, language, staff_numbers, types: typeMap });
     return getSettings(req, res, next);
   } catch (error) {
     next(error);

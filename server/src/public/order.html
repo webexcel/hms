@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Order food | Hotel Udhayam International</title>
+<style>
+  :root { --brand: #7a1f2b; --line: #e7e2da; --muted: #6b6459; --bg: #faf8f4; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 16px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: #241f1a; }
+  header { background: var(--brand); color: #fff; padding: 14px 16px; }
+  header h1 { margin: 0; font-size: 18px; }
+  header p { margin: 2px 0 0; font-size: 14px; opacity: .9; }
+  main { max-width: 640px; margin: 0 auto; padding: 0 16px 130px; }
+  nav { position: sticky; top: 0; z-index: 1; background: var(--bg); display: flex; gap: 8px; overflow-x: auto; padding: 10px 16px; margin: 0 -16px; border-bottom: 1px solid var(--line); }
+  nav button { flex: none; border: 1px solid var(--line); background: #fff; border-radius: 20px; padding: 8px 14px; font: inherit; font-size: 14px; color: inherit; }
+  h2 { font-size: 17px; margin: 0; padding: 22px 0 6px; scroll-margin-top: 58px; }
+  .item { display: flex; gap: 12px; align-items: center; padding: 12px 0; border-bottom: 1px solid var(--line); }
+  .item > div:first-child { flex: 1; min-width: 0; }
+  .name { font-weight: 600; overflow-wrap: anywhere; }
+  .desc, .muted { color: var(--muted); font-size: 14px; }
+  .veg { display: inline-block; width: 14px; height: 14px; border: 1.5px solid #1a7f37; border-radius: 2px; margin-right: 7px; vertical-align: -2px; padding: 2.5px; }
+  .veg::after { content: ""; display: block; width: 100%; height: 100%; border-radius: 50%; background: #1a7f37; }
+  .veg.non { border-color: #b3261e; } .veg.non::after { background: #b3261e; }
+  .qty { display: flex; align-items: center; flex: none; }
+  .qty button { width: 44px; height: 44px; border: 1px solid var(--brand); background: #fff; color: var(--brand); border-radius: 8px; font-size: 20px; }
+  .qty button.add { width: 76px; font-size: 15px; font-weight: 600; }
+  .qty output { min-width: 34px; text-align: center; font-weight: 600; }
+  footer { position: fixed; inset: auto 0 0; background: #fff; border-top: 1px solid var(--line); padding: 12px 16px; }
+  footer > div { max-width: 640px; margin: 0 auto; }
+  .primary { width: 100%; min-height: 50px; border: 0; border-radius: 10px; background: var(--brand); color: #fff; font: inherit; font-weight: 600; }
+  .primary:disabled { opacity: .5; }
+  .link { background: none; border: 0; color: var(--brand); font: inherit; padding: 12px 0; text-decoration: underline; }
+  .line { display: flex; justify-content: space-between; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--line); }
+  .total { font-weight: 700; font-size: 18px; border: 0; }
+  label { display: block; font-weight: 600; margin: 18px 0 6px; }
+  select, textarea { width: 100%; font: inherit; padding: 11px; border: 1px solid #c9c2b6; border-radius: 8px; background: #fff; }
+  .notice { background: #fff4d6; border: 1px solid #ecd58f; border-radius: 8px; padding: 12px; margin: 14px 0; }
+  .error { background: #fde8e6; border-color: #efb4ae; }
+  .big { text-align: center; padding: 60px 0; } .big h2 { font-size: 22px; }
+  :focus-visible { outline: 3px solid #d49a2a; outline-offset: 2px; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<header><h1>Hotel Udhayam International</h1><p id="sub">Order food to your room</p></header>
+<main id="main" aria-live="polite"><p class="big muted">Loading the menu…</p></main>
+<footer id="bar" hidden><div><button class="primary" id="go"></button></div></footer>
+<script>
+(function () {
+  var LABELS = [['breakfast', 'Breakfast'], ['lunch', 'Lunch'], ['starters', 'Starters'], ['soups', 'Soups'], ['salads', 'Salads'],
+    ['main_course', 'Main course'], ['rice_biryani', 'Rice & biryani'], ['indian_breads', 'Indian breads'], ['indian_curries', 'Indian curries'],
+    ['gravy', 'Gravy'], ['chinese', 'Chinese'], ['dinner', 'Dinner'], ['snacks', 'Snacks'], ['evening_snacks', 'Evening snacks'],
+    ['desserts', 'Desserts'], ['juices_shakes', 'Juices & shakes'], ['hot_beverages', 'Hot drinks'], ['beverages', 'Drinks']];
+  var MAX = 20;
+  var token = location.hash.slice(1);
+  var main = document.getElementById('main'), bar = document.getElementById('bar'), go = document.getElementById('go');
+  var menu, cart = {}, note = '', roomId = null, key = newKey(), sending = false;
+
+  function newKey() {
+    var a = crypto.getRandomValues(new Uint8Array(16));
+    return Array.prototype.map.call(a, function (b) { return ('0' + b.toString(16)).slice(-2); }).join('');
+  }
+  // Everything is added as text, never as HTML
+  function el(tag, props) {
+    var n = document.createElement(tag);
+    for (var k in props || {}) { if (k.indexOf('aria') === 0) n.setAttribute(k, props[k]); else n[k] = props[k]; }
+    for (var i = 2; i < arguments.length; i++) if (arguments[i]) n.append(arguments[i]);
+    return n;
+  }
+  function rs(n) { return '₹' + n.toLocaleString('en-IN', { minimumFractionDigits: n % 1 ? 2 : 0, maximumFractionDigits: 2 }); }
+  function chosen() { return menu.items.filter(function (i) { return cart[i.id]; }); }
+  function total() { return Math.round(chosen().reduce(function (s, i) { return s + i.price * cart[i.id]; }, 0) * 100) / 100; }
+  function show() { main.textContent = ''; for (var i = 0; i < arguments.length; i++) if (arguments[i]) main.append(arguments[i]); }
+  function message(title, text) {
+    bar.hidden = true;
+    show(el('div', { className: 'big' }, el('h2', { textContent: title }), el('p', { textContent: text })));
+  }
+  function call(path, body) {
+    return fetch(path, {
+      method: body ? 'POST' : 'GET',
+      headers: Object.assign({ Authorization: 'Bearer ' + token }, body ? { 'Content-Type': 'application/json' } : {}),
+      body: body ? JSON.stringify(body) : undefined,
+    }).then(function (r) {
+      return r.json().catch(function () { return {}; }).then(function (d) {
+        if (!r.ok) throw Object.assign(new Error(d.message || 'Something went wrong. Please try again.'), { status: r.status });
+        return d;
+      });
+    }, function () { throw new Error('No internet connection. Please try again.'); });
+  }
+  function load() {
+    return call('/order/menu').then(function (d) {
+      menu = d;
+      for (var id in cart) if (!menu.items.some(function (i) { return i.id === Number(id); })) delete cart[id];
+      if (!menu.rooms.some(function (r) { return r.id === roomId; })) roomId = menu.rooms.length === 1 ? menu.rooms[0].id : null;
+      document.getElementById('sub').textContent = menu.rooms.length === 1 ? 'Order food to Room ' + menu.rooms[0].number : 'Order food to your room';
+    });
+  }
+
+  function qtyBox(item) {
+    var box = el('div', { className: 'qty' });
+    function draw(focus) {
+      var n = cart[item.id] || 0, b;
+      box.textContent = '';
+      if (!n) {
+        b = el('button', { type: 'button', className: 'add', textContent: 'Add', 'aria-label': 'Add ' + item.name, onclick: function () { set(1); } });
+        box.append(b);
+      } else {
+        b = el('button', { type: 'button', textContent: '+', 'aria-label': 'One more ' + item.name, disabled: n >= MAX, onclick: function () { set(n + 1); } });
+        box.append(el('button', { type: 'button', textContent: '−', 'aria-label': 'One less ' + item.name, onclick: function () { set(n - 1); } }),
+          el('output', { textContent: n }), b);
+      }
+      if (focus) b.focus();
+    }
+    function set(n) { if (n > 0) cart[item.id] = n; else delete cart[item.id]; key = newKey(); draw(true); updateBar(); }
+    if (menu.open) draw();
+    return box;
+  }
+  function updateBar() {
+    var n = chosen().reduce(function (s, i) { return s + cart[i.id]; }, 0);
+    bar.hidden = !n || !menu.open;
+    go.disabled = false;
+    go.textContent = 'View order: ' + n + (n === 1 ? ' item, ' : ' items, ') + rs(total());
+    go.onclick = function () { review(); };
+  }
+  function menuPage() {
+    var nav = el('nav', { 'aria-label': 'Menu sections' }), parts = [];
+    var known = LABELS.map(function (l) { return l[0]; });
+    var cats = LABELS.concat(menu.items.map(function (i) { return i.category; })
+      .filter(function (c, x, a) { return known.indexOf(c) < 0 && a.indexOf(c) === x; }).map(function (c) { return [c, c.replace(/_/g, ' ')]; }));
+    cats.forEach(function (c) {
+      var items = menu.items.filter(function (i) { return i.category === c[0]; });
+      if (!items.length) return;
+      var h = el('h2', { textContent: c[1] });
+      nav.append(el('button', { type: 'button', textContent: c[1], onclick: function () { h.scrollIntoView(); } }));
+      parts.push(h);
+      items.forEach(function (i) {
+        parts.push(el('div', { className: 'item' },
+          el('div', {},
+            el('div', { className: 'name' }, el('span', { className: i.veg ? 'veg' : 'veg non', role: 'img', 'aria-label': i.veg ? 'Vegetarian' : 'Non-vegetarian' }), i.name),
+            i.description && el('div', { className: 'desc', textContent: i.description }),
+            el('div', { textContent: rs(i.price) })),
+          qtyBox(i)));
+      });
+    });
+    if (!parts.length) return message('No food available now', 'Please message or call reception.');
+    show(nav, !menu.open && el('p', { className: 'notice', textContent: 'The kitchen is closed now. It takes orders from ' + menu.hours + '.' }));
+    parts.forEach(function (p) { main.append(p); });
+    updateBar();
+  }
+  function review(error) {
+    if (!chosen().length || !menu.open) { menuPage(); if (error) main.prepend(el('p', { className: 'notice error', role: 'alert', textContent: error })); window.scrollTo(0, 0); return; }
+    var room = menu.rooms.length > 1 && el('select', { id: 'room', onchange: function () { roomId = Number(this.value) || null; go.disabled = !roomId; } },
+      el('option', { value: '', textContent: 'Choose a room' }));
+    if (room) {
+      menu.rooms.forEach(function (r) { room.append(el('option', { value: r.id, textContent: 'Room ' + r.number })); });
+      room.value = roomId || '';
+    }
+    show(error && el('p', { className: 'notice error', role: 'alert', textContent: error }), el('h2', { textContent: 'Your order' }));
+    chosen().forEach(function (i) {
+      main.append(el('div', { className: 'line' }, el('span', { textContent: cart[i.id] + ' × ' + i.name }), el('span', { textContent: rs(i.price * cart[i.id]) })));
+    });
+    main.append(el('div', { className: 'line total' }, el('span', { textContent: 'Total' }), el('span', { textContent: rs(total()) })));
+    if (room) main.append(el('label', { htmlFor: 'room', textContent: 'Which room?' }), room);
+    main.append(el('label', { htmlFor: 'note', textContent: 'Note for the kitchen (optional)' }),
+      el('textarea', { id: 'note', rows: 2, maxLength: 300, placeholder: 'For example: less spicy', value: note, oninput: function () { note = this.value; } }),
+      el('p', { className: 'muted', textContent: 'The total is added to your room bill.' }),
+      el('button', { type: 'button', className: 'link', textContent: 'Change order', onclick: function () { if (!sending) menuPage(); } }));
+    bar.hidden = false;
+    go.disabled = !roomId;
+    go.textContent = 'Place order: ' + rs(total());
+    go.onclick = send;
+    window.scrollTo(0, 0);
+  }
+  function send() {
+    if (sending) return;
+    sending = true;
+    go.disabled = true;
+    go.textContent = 'Sending…';
+    call('/order', { key: key, room_id: roomId, note: note, total: total(), items: chosen().map(function (i) { return { id: i.id, quantity: cart[i.id] }; }) })
+      .then(function (o) {
+        cart = {}; note = ''; key = newKey();
+        message('Order received', 'Your order ' + o.order_number + ' for ' + rs(o.total) + ' has reached our kitchen. We have also sent the details to you on WhatsApp.');
+        main.firstChild.append(el('button', { type: 'button', className: 'link', textContent: 'Order something else', onclick: start }));
+      })
+      .catch(function (e) {
+        if (e.status === 401 || e.status === 403) return message('Ordering is not available', e.message);
+        // Prices or items may have changed: show the latest before the guest tries again
+        if (e.status === 409) return load().then(function () { review(e.message); }, function () { review(e.message); });
+        review(e.message);
+      })
+      .then(function () { sending = false; });
+  }
+  function start() {
+    load().then(menuPage).catch(function (e) {
+      message(e.status ? 'Ordering is not available' : 'Could not load the menu', e.message);
+      if (!e.status || e.status >= 500) main.firstChild.append(el('button', { type: 'button', className: 'link', textContent: 'Try again', onclick: start }));
+    });
+  }
+  start();
+})();
+</script>
+</body>
+</html>

@@ -186,6 +186,9 @@ function SettingsTab({ settings, setSettings, canEdit }) {
   const [form, setForm] = useState(() => ({
     enabled: settings.enabled,
     auto_reply: settings.auto_reply,
+    food_orders: settings.food_orders,
+    food_from: settings.food_from,
+    food_to: settings.food_to,
     language: settings.language,
     staff_numbers: settings.staff_numbers.join(', '),
     types: settings.types.map(t => ({ type: t.type, enabled: t.enabled, template: t.template })),
@@ -230,6 +233,27 @@ function SettingsTab({ settings, setSettings, canEdit }) {
                 <label className="form-check-label fw-bold" htmlFor="wa-auto-reply">Reply to guests with a menu</label>
               </div>
               <small className="text-muted">A guest who starts a chat gets three buttons: Room service, My bill, Talk to reception.</small>
+              <div className="form-check form-switch mt-3" style={{ fontSize: 16 }}>
+                <input className="form-check-input" type="checkbox" id="wa-food" checked={form.food_orders} disabled={!canEdit || !settings.food_page_ready}
+                  onChange={e => setForm(f => ({ ...f, food_orders: e.target.checked }))} />
+                <label className="form-check-label fw-bold" htmlFor="wa-food">Guests can order food</label>
+              </div>
+              <small className="text-muted">
+                {settings.food_page_ready
+                  ? 'Room service sends checked-in guests a link to the restaurant menu. Needs the menu reply above. Orders appear in Restaurant.'
+                  : 'Add PUBLIC_API_URL to the server settings (.env) first.'}
+              </small>
+              {form.food_orders && (
+                <div className="d-flex align-items-center gap-2 mt-2" style={{ fontSize: 13 }}>
+                  <label htmlFor="wa-food-from">Orders from</label>
+                  <input id="wa-food-from" type="time" className="form-control form-control-sm" style={{ width: 120 }} value={form.food_from} disabled={!canEdit}
+                    onChange={e => setForm(f => ({ ...f, food_from: e.target.value }))} />
+                  <label htmlFor="wa-food-to">to</label>
+                  <input id="wa-food-to" type="time" className="form-control form-control-sm" style={{ width: 120 }} value={form.food_to} disabled={!canEdit}
+                    onChange={e => setForm(f => ({ ...f, food_to: e.target.value }))} />
+                  <span className="text-muted">Leave both empty for all day</span>
+                </div>
+              )}
             </div>
             <div style={{ fontSize: 12 }} className="text-muted text-end">
               Phone number ID {settings.phone_number_id || '-'}<br />Business ID {settings.business_id || '-'}

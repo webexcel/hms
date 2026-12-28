@@ -113,4 +113,4 @@ async function processWebhook(payload) {
   }
 }
 
-module.exports = { processWebhook, messageText, REPLY_WINDOW_MS };
+module.exports = { processWebhook, resolveDb, messageText, REPLY_WINDOW_MS };

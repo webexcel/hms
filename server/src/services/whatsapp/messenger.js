@@ -42,13 +42,16 @@ async function getSettings(db) {
   return {
     enabled: bool(v.wa_enabled, false),
     auto_reply: bool(v.wa_auto_reply, false),
+    food_orders: bool(v.wa_food_orders, false),
+    food_from: v.wa_food_from || '',
+    food_to: v.wa_food_to || '',
     language: (v.wa_language || 'en').trim(),
     staff_numbers: (v.wa_staff_numbers || '').split(',').map(s => s.trim()).filter(Boolean),
     types,
   };
 }
 
-async function saveSettings(db, { enabled, auto_reply, language, staff_numbers, types }) {
+async function saveSettings(db, { enabled, auto_reply, food_orders, food_from, food_to, language, staff_numbers, types }) {
   const { HotelSetting } = db;
   const put = async (key, value) => {
     const [row] = await HotelSetting.findOrCreate({ where: { key }, defaults: { value, category: 'whatsapp' } });
@@ -56,6 +59,13 @@ async function saveSettings(db, { enabled, auto_reply, language, staff_numbers, 
   };
   if (enabled !== undefined) await put('wa_enabled', String(!!enabled));
   if (auto_reply !== undefined) await put('wa_auto_reply', String(!!auto_reply));
+  if (food_orders !== undefined) await put('wa_food_orders', String(!!food_orders));
+  // Both times or neither: empty means all day
+  if (food_from !== undefined && food_to !== undefined) {
+    const ok = [food_from, food_to].every(t => /^([01]\d|2[0-3]):[0-5]\d$/.test(t || ''));
+    await put('wa_food_from', ok ? food_from : '');
+    await put('wa_food_to', ok ? food_to : '');
+  }
   if (language !== undefined) await put('wa_language', String(language || 'en').trim());
   if (staff_numbers !== undefined) {
     const list = Array.isArray(staff_numbers) ? staff_numbers : String(staff_numbers).split(',');
