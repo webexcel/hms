@@ -65,6 +65,7 @@ export default function Footer() {
 
         <div className="footer-bottom">
           &copy; {new Date().getFullYear()} {hotelInfo.name}. All rights reserved.
+          {' '}<a href="/privacy-policy.html" style={{ color: 'inherit', textDecoration: 'underline' }}>Privacy Policy</a>
         </div>
       </div>
     </footer>
