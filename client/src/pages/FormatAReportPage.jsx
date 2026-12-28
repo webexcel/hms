@@ -7,7 +7,7 @@ import ShiftBreakup from '../features/shift-handover/components/ShiftBreakup';
 
 const HOTEL_NAME = 'Hotel Udhayam International';
 const HOTEL_ADDRESS = 'Travellers Bungalow Road, Thiruchendur, Thoothukudi, Tamil Nadu 628215';
-const HOTEL_PHONE = '04639-242566 / +91 9554404292';
+const HOTEL_PHONE = '04639-242566 / +91 9884404292';
 
 const EXPENSE_CATEGORIES = [
   'Vegetables', 'Groceries', 'Milk & Dairy', 'Meat & Fish',

@@ -46,7 +46,7 @@ export default function BookingConfirmationPage() {
             marginTop: 20, fontSize: '0.85rem', color: '#92400e', textAlign: 'left',
           }}>
             <i className="bi bi-telephone me-2"></i>
-            For any queries, call us at <strong>04639-242566</strong> / <strong>+91 9554404292</strong> or email <strong>udhayam.intl@gmail.com</strong>
+            For any queries, call us at <strong>04639-242566</strong> / <strong>+91 9884404292</strong> or email <strong>udhayam.intl@gmail.com</strong>
           </div>
 
           <div style={{ display: 'flex', gap: 12, justifyContent: 'center', marginTop: 32 }}>

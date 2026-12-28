@@ -43,7 +43,7 @@ module.exports = {
     PINCODE: '628215',
     STATE_CODE: '33',
     PHONE: '04639-242566',
-    MOBILE: '+91 9554404292',
+    MOBILE: '+91 9884404292',
     EMAIL: 'udhayam.intl@gmail.com',
     WEBSITE: 'www.udhayaminternational.com',
     BANK_NAME: 'HDFC Bank',

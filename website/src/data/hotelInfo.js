@@ -9,7 +9,7 @@ export const hotelInfo = {
   pincode: '628215',
   fullAddress: 'Travellers Bungalow Road, Thiruchendur, Thoothukudi, Tamil Nadu 628215',
   phone: '04639-242566',
-  mobile: '+91 9554404292',
+  mobile: '+91 9884404292',
   email: 'udhayam.intl@gmail.com',
   website: 'www.udhayaminternational.com',
   checkIn: '12:00 PM',
