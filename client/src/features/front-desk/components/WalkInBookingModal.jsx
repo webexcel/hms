@@ -39,7 +39,7 @@ export default function WalkInBookingModal({
   bookingDiscount, setBookingDiscount, bookingDiscountType, setBookingDiscountType,
   bookingDiscountValue, setBookingDiscountValue, bookingDiscountReason, setBookingDiscountReason,
   complimentary, setComplimentary, compReason, setCompReason,
-  bookingSubmitting, handleCreateBooking,
+  bookingSubmitting, handleCreateBooking, displacedBooking,
   getHourlyTotal, getHourlyRate, availableRoomsForGroup, toggleGroupRoom, calcOmDiscount,
 }) {
   const isHourly = bookingType === 'hourly';
@@ -127,6 +127,14 @@ export default function WalkInBookingModal({
             <button type="button" className="btn-close btn-close-white" style={{ fontSize: 10, opacity: 0.6 }} onClick={() => setShowBookingModal(false)}></button>
           </div>
         </div>
+
+        {displacedBooking && (
+          <div style={{ background: '#fef3c7', color: '#92400e', padding: '10px 18px', fontSize: 13, fontWeight: 600 }}>
+            <i className="bi bi-arrow-left-right me-2"></i>
+            Room {selectedRoom?.room_number} is reserved for {[displacedBooking.guest?.first_name, displacedBooking.guest?.last_name].filter(Boolean).join(' ') || 'another guest'} ({displacedBooking.reservation_number}).
+            When you register this walk-in, that booking moves to another free {capitalize(selectedRoom?.room_type || '')} room at the same price.
+          </div>
+        )}
 
         {/* ═══ BODY ═══ */}
         <div className="walkin-body">

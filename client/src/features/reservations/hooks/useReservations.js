@@ -550,8 +550,9 @@ export default function useReservations() {
       };
 
       if (editingId) {
-        await api.put(`/reservations/${editingId}`, { ...baseSubmitData, rate_per_night: formData.rate_per_night });
+        const res = await api.put(`/reservations/${editingId}`, { ...baseSubmitData, rate_per_night: formData.rate_per_night });
         toast.success('Reservation updated successfully');
+        if (res.data?.reallot_message) toast(res.data.reallot_message, { icon: '🔁', duration: 12000 });
       } else if (isGroupBooking && selectedGroupRooms.length > 1) {
         const submitData = {
           ...baseSubmitData,
@@ -747,6 +748,7 @@ export default function useReservations() {
         adjust_rate: roomTransferData.adjust_rate,
       });
       toast.success(res.data?.message || 'Room transferred successfully');
+      if (res.data?.reallot_message) toast(res.data.reallot_message, { icon: '🔁', duration: 12000 });
       setShowRoomTransferModal(false);
       fetchReservations(currentPage);
       fetchCalendarReservations(calendarMonth);

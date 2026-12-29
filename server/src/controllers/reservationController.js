@@ -55,6 +55,7 @@ const inventorySync = { handleInventoryChange: () => Promise.resolve() };
 const waNotifier = require('../services/whatsapp/hotelNotifier');
 const { logAudit } = require('../utils/auditLogger');
 const { rebalanceGroup, describeMoves, owedByOta } = require('../utils/groupPayments');
+const { makeWay, afterMoves, describe: describeReallot } = require('../utils/reallotRooms');
 
 // After a group room checks in, spread the group's payment (usually on the primary's bill)
 // to the rooms that owe. Never blocks the check-in.
@@ -221,6 +222,7 @@ const create = async (req, res, next) => {
       discount_type: rawDiscountType, discount_value: rawDiscountValue, discount_reason: rawDiscountReason,
       is_complimentary: rawIsComp, complimentary_reason: rawCompReason,
       ota_payment: rawOtaPayment,
+      reallot_reserved: rawReallot, // walk-in at the desk: move a waiting booking out of the room
       ...rest
     } = req.body;
     // OTA bookings: who collects the money — 'prepaid' (OTA) or 'pay_at_hotel' (guest at desk)
@@ -249,6 +251,10 @@ const create = async (req, res, next) => {
     const checkIn = dayjs(resolvedCheckIn);
     const checkOut = isHourly ? dayjs(resolvedCheckIn) : dayjs(resolvedCheckOut);
     const nights = isHourly ? 0 : checkOut.diff(checkIn, 'day');
+
+    // Only a guest taking the room now can push out a booking; advance bookings are still refused
+    const canReallot = rawReallot === true && !checkIn.isAfter(dayjs(), 'day')
+      && (isHourly ? checkIn.isSame(dayjs(), 'day') : checkOut.isAfter(dayjs(), 'day'));
 
     // Past-date bookings temporarily allowed (backfill from Format A register).
 
@@ -308,19 +314,28 @@ const create = async (req, res, next) => {
       const groupId = 'GRP-' + Date.now();
 
       // Validate all rooms exist and are available
+      let groupClash = false;
       for (const r of rooms) {
         const roomObj = await Room.findByPk(r.room_id);
         if (!roomObj) {
           return res.status(404).json({ message: `Room ID ${r.room_id} not found` });
         }
         const avail = await isRoomAvailable(Reservation, r.room_id, resolvedCheckIn, resolvedCheckOut);
-        if (!avail) {
+        if (!avail) groupClash = true;
+        if (!avail && !canReallot) {
           return res.status(400).json({ message: `Room ${roomObj.room_number} is already booked for the selected dates` });
         }
       }
 
       // Create all reservations in a transaction
+      let reallot = { moves: [], stuck: [] };
       const createdReservations = await sequelize.transaction(async (t) => {
+        if (canReallot) {
+          reallot = await makeWay(req.db, {
+            roomIds: rooms.map(r => r.room_id), checkIn, checkOut, strict: groupClash,
+            userId: req.user?.id, ip: req.ip, transaction: t,
+          });
+        }
         const results = [];
         const baseTs = Date.now();
         for (let i = 0; i < rooms.length; i++) {
@@ -416,6 +431,7 @@ const create = async (req, res, next) => {
       }
 
       // Sync inventory for all
+      await afterMoves(req.db, reallot.moves, inventorySync);
       createdReservations.forEach(r => inventorySync.handleInventoryChange(req.db, r.id).catch(() => {}));
 
       // Fetch full data
@@ -447,7 +463,7 @@ const create = async (req, res, next) => {
         }).catch(() => {});
       }
 
-      return res.status(201).json({ group_id: groupId, reservations: fullReservations });
+      return res.status(201).json({ group_id: groupId, reservations: fullReservations, reallot_message: describeReallot(reallot) });
     }
 
     // ===== SINGLE ROOM BOOKING (existing flow) =====
@@ -486,7 +502,7 @@ const create = async (req, res, next) => {
 
     // Check for date conflicts
     const available = await isRoomAvailable(Reservation, resolvedRoomId, resolvedCheckIn, resolvedCheckOut);
-    if (!available) {
+    if (!available && !canReallot) {
       return res.status(400).json({ message: 'Room is already booked for the selected dates' });
     }
 
@@ -525,37 +541,46 @@ const create = async (req, res, next) => {
 
     const advancePaid = isComp ? 0 : (parseFloat(rest.advance_paid) || 0);
 
-    const reservation = await Reservation.create({
-      reservation_number,
-      guest_id: resolvedGuestId,
-      room_id: resolvedRoomId,
-      check_in_date: checkIn.toDate(),
-      check_out_date: checkOut.toDate(),
-      rate_per_night: finalRate,
-      total_amount,
-      nights,
-      adults,
-      children,
-      advance_paid: advancePaid,
-      ...(rest.ota_commission != null && rest.ota_commission !== '' && Number.isFinite(parseFloat(rest.ota_commission)) && parseFloat(rest.ota_commission) >= 0
-        ? { ota_commission: parseFloat(rest.ota_commission) }
-        : {}),
-      source: rest.source,
-      special_requests: rest.special_requests,
-      status: rest.status || 'confirmed',
-      meal_plan: isHourly ? 'none' : (rest.meal_plan || 'none'),
-      booking_type: bookingType,
-      expected_hours: expectedHours,
-      hourly_rate: finalHourlyRate,
-      extra_beds: extraBeds,
-      extra_bed_charge: extraBedCharge,
-      ...(rawDiscountValue && Number(rawDiscountValue) > 0 ? {
-        discount_type: rawDiscountType === 'percentage' ? 'percentage' : 'amount',
-        discount_value: Number(rawDiscountValue),
-        discount_reason: rawDiscountReason || null,
-      } : {}),
-      ...compFields,
-      ota_payment: otaPayment,
+    let reallot = { moves: [], stuck: [] };
+    const reservation = await sequelize.transaction(async (t) => {
+      if (canReallot) {
+        reallot = await makeWay(req.db, {
+          roomIds: [resolvedRoomId], checkIn, checkOut, strict: !available,
+          userId: req.user?.id, ip: req.ip, transaction: t,
+        });
+      }
+      return Reservation.create({
+        reservation_number,
+        guest_id: resolvedGuestId,
+        room_id: resolvedRoomId,
+        check_in_date: checkIn.toDate(),
+        check_out_date: checkOut.toDate(),
+        rate_per_night: finalRate,
+        total_amount,
+        nights,
+        adults,
+        children,
+        advance_paid: advancePaid,
+        ...(rest.ota_commission != null && rest.ota_commission !== '' && Number.isFinite(parseFloat(rest.ota_commission)) && parseFloat(rest.ota_commission) >= 0
+          ? { ota_commission: parseFloat(rest.ota_commission) }
+          : {}),
+        source: rest.source,
+        special_requests: rest.special_requests,
+        status: rest.status || 'confirmed',
+        meal_plan: isHourly ? 'none' : (rest.meal_plan || 'none'),
+        booking_type: bookingType,
+        expected_hours: expectedHours,
+        hourly_rate: finalHourlyRate,
+        extra_beds: extraBeds,
+        extra_bed_charge: extraBedCharge,
+        ...(rawDiscountValue && Number(rawDiscountValue) > 0 ? {
+          discount_type: rawDiscountType === 'percentage' ? 'percentage' : 'amount',
+          discount_value: Number(rawDiscountValue),
+          discount_reason: rawDiscountReason || null,
+        } : {}),
+        ...compFields,
+        ota_payment: otaPayment,
+      }, { transaction: t });
     });
 
     // Only mark room as reserved if check-in is today or earlier
@@ -601,6 +626,7 @@ const create = async (req, res, next) => {
     }
 
     // Sync inventory after creation
+    await afterMoves(req.db, reallot.moves, inventorySync);
     inventorySync.handleInventoryChange(req.db, reservation.id).catch(() => {});
 
     const created = await Reservation.findByPk(reservation.id, {
@@ -627,8 +653,9 @@ const create = async (req, res, next) => {
       }).catch(() => {});
     }
 
-    res.status(201).json(created);
+    res.status(201).json({ ...created.toJSON(), reallot_message: describeReallot(reallot) });
   } catch (error) {
+    if (error.staffMessage) return res.status(400).json({ message: error.staffMessage });
     next(error);
   }
 };
@@ -670,7 +697,7 @@ const getById = async (req, res, next) => {
 // PUT /:id - Update reservation
 const update = async (req, res, next) => {
   try {
-    const { Reservation, Guest, Room } = req.db;
+    const { sequelize, Reservation, Guest, Room } = req.db;
     const reservation = await Reservation.findByPk(req.params.id);
 
     if (!reservation) {
@@ -700,10 +727,13 @@ const update = async (req, res, next) => {
       return res.status(400).json({ message: 'Check-out date must be after check-in date' });
     }
 
-    // Check availability if dates or room changed
+    // Check availability if dates or room changed. A guest already in the room who stays longer
+    // keeps it: the booking waiting for the room moves instead.
+    let extendsStay = false;
     if (req.body.check_in_date || req.body.check_out_date || req.body.room_id) {
       const available = await isRoomAvailable(Reservation, room_id, check_in_date, check_out_date, reservation.id);
-      if (!available) {
+      extendsStay = !available && reservation.status === 'checked_in' && Number(room_id) === reservation.room_id;
+      if (!available && !extendsStay) {
         return res.status(400).json({ message: 'Room is already booked for the selected dates' });
       }
     }
@@ -743,12 +773,22 @@ const update = async (req, res, next) => {
 
     const previousGuestId = reservation.guest_id;
     const previousAdvance = parseFloat(reservation.advance_paid) || 0;
-    await reservation.update({
-      ...updBody,
-      ...compUpdate,
-      nights,
-      total_amount,
+    let reallot = { moves: [], stuck: [] };
+    await sequelize.transaction(async (t) => {
+      if (extendsStay) {
+        reallot = await makeWay(req.db, {
+          roomIds: [reservation.room_id], checkIn, checkOut, excludeId: reservation.id,
+          userId: req.user?.id, ip: req.ip, transaction: t,
+        });
+      }
+      await reservation.update({
+        ...updBody,
+        ...compUpdate,
+        nights,
+        total_amount,
+      }, { transaction: t });
     });
+    await afterMoves(req.db, reallot.moves, inventorySync);
 
     // Cascade guest_id change to linked billing / restaurant / laundry records
     if (req.body.guest_id && req.body.guest_id !== previousGuestId) {
@@ -784,8 +824,9 @@ const update = async (req, res, next) => {
       ],
     });
 
-    res.json(updated);
+    res.json({ ...updated.toJSON(), reallot_message: describeReallot(reallot) });
   } catch (error) {
+    if (error.staffMessage) return res.status(400).json({ message: error.staffMessage });
     next(error);
   }
 };
@@ -2217,6 +2258,14 @@ const roomTransfer = async (req, res, next) => {
 
     await reservation.update(updateData, { transaction: t });
 
+    // If the new room is reserved for someone who has not arrived, move that booking
+    const stayEnd = dayjs(reservation.check_out_date);
+    const reallot = await makeWay(req.db, {
+      roomIds: [newRoom.id], checkIn: dayjs(), checkOut: stayEnd.isAfter(dayjs(), 'day') ? stayEnd : dayjs(),
+      excludeId: reservation.id, strict: reservation.booking_type !== 'hourly',
+      userId: req.user?.id, ip: req.ip, transaction: t,
+    });
+
     // 4. Add transfer audit item + recalculate billing
     const newRate = adjustRate ? parseFloat(newRoom.base_rate) : oldRate;
     if (reservation.billing) {
@@ -2265,6 +2314,7 @@ const roomTransfer = async (req, res, next) => {
     });
 
     await t.commit();
+    await afterMoves(req.db, reallot.moves, inventorySync);
 
     // Sync inventory (fire-and-forget)
     inventorySync.handleInventoryChange(req.db, reservation.id).catch(() => {});
@@ -2279,10 +2329,12 @@ const roomTransfer = async (req, res, next) => {
 
     res.json({
       message: `Guest transferred from room ${oldRoomNumber} to room ${updated.room.room_number}`,
+      reallot_message: describeReallot(reallot),
       reservation: updated,
     });
   } catch (error) {
     await t.rollback();
+    if (error.staffMessage) return res.status(400).json({ message: error.staffMessage });
     next(error);
   }
 };
@@ -2290,7 +2342,7 @@ const roomTransfer = async (req, res, next) => {
 // PUT /:id/convert-to-nightly - Convert hourly booking to nightly stay
 const convertToNightly = async (req, res, next) => {
   try {
-    const { Reservation, Room, Guest, Billing, BillingItem } = req.db;
+    const { sequelize, Reservation, Room, Guest, Billing, BillingItem } = req.db;
     const reservation = await Reservation.findByPk(req.params.id, {
       include: [{ model: Room, as: 'room' }, { model: Guest, as: 'guest' }],
     });
@@ -2320,16 +2372,25 @@ const convertToNightly = async (req, res, next) => {
     const finalRate = parseFloat(rate_per_night) || reservation.room.base_rate || 0;
     const totalAmount = nights * finalRate;
 
-    await reservation.update({
-      booking_type: 'nightly',
-      check_out_date: checkOut.toDate(),
-      rate_per_night: finalRate,
-      total_amount: totalAmount,
-      nights,
-      expected_hours: null,
-      hourly_rate: null,
-      expected_checkout_time: null,
+    let reallot = { moves: [], stuck: [] };
+    await sequelize.transaction(async (t) => {
+      // Staying the night in a room reserved for someone else: that booking moves
+      reallot = await makeWay(req.db, {
+        roomIds: [reservation.room_id], checkIn, checkOut, excludeId: reservation.id,
+        userId: req.user?.id, ip: req.ip, transaction: t,
+      });
+      await reservation.update({
+        booking_type: 'nightly',
+        check_out_date: checkOut.toDate(),
+        rate_per_night: finalRate,
+        total_amount: totalAmount,
+        nights,
+        expected_hours: null,
+        hourly_rate: null,
+        expected_checkout_time: null,
+      }, { transaction: t });
     });
+    await afterMoves(req.db, reallot.moves, inventorySync);
 
     // Update billing: replace hourly room charge with nightly
     const billing = await Billing.findOne({ where: { reservation_id: reservation.id } });
@@ -2360,8 +2421,9 @@ const convertToNightly = async (req, res, next) => {
       ],
     });
 
-    res.json(updated);
+    res.json({ ...updated.toJSON(), reallot_message: describeReallot(reallot) });
   } catch (error) {
+    if (error.staffMessage) return res.status(400).json({ message: error.staffMessage });
     next(error);
   }
 };

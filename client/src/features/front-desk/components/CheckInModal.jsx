@@ -11,7 +11,7 @@ export default function CheckInModal({
   idType, setIdType, idNumber, setIdNumber,
   depositAmount, setDepositAmount, paymentMode, setPaymentMode, paymentRef, setPaymentRef,
   commission, setCommission,
-  handleCheckIn, handleGroupCheckIn,
+  handleCheckIn, handleGroupCheckIn, giveRoomToWalkIn,
   setCancelData, setRefundMethod, setRefundRef, setRefundPreview,
   setUseOverrideRefund, setOverrideRefundAmount, setShowCancelModal, get,
 }) {
@@ -326,6 +326,13 @@ export default function CheckInModal({
                 } catch { /* no advance */ }
               }}>
               <i className="bi bi-x-circle me-1"></i>Cancel Reservation
+            </button>
+          )}
+          {['reserved', 'available'].includes(selectedRoom?.status) && (
+            <button type="button" className="btn btn-outline-primary" style={{ borderRadius: 10 }}
+              title="Another guest takes this room now. This booking moves to another free room of the same type."
+              onClick={giveRoomToWalkIn}>
+              <i className="bi bi-person-walking me-1"></i>Give Room to Walk-in
             </button>
           )}
           {(() => {

@@ -124,7 +124,20 @@ export default function useFrontDesk() {
   const [includeDinner, setIncludeDinner] = useState(true);
   const [showMealDiscount, setShowMealDiscount] = useState(false);
 
+  // Booking whose room is being given to a walk-in; the server moves it to another room
+  const [displacedBooking, setDisplacedBooking] = useState(null);
+
+  const giveRoomToWalkIn = () => {
+    const full = rooms.find(r => r.id === selectedRoom?.id) || selectedRoom;
+    setSelectedRoom(full);
+    resetBookingForm(full);
+    setDisplacedBooking(checkInData || null);
+    setShowCheckInModal(false);
+    setShowBookingModal(true);
+  };
+
   const resetBookingForm = (room) => {
+    setDisplacedBooking(null);
     const today = new Date().toISOString().split('T')[0];
     const tomorrow = new Date(Date.now() + 86400000).toISOString().split('T')[0];
     const rm = room || selectedRoom;
@@ -349,6 +362,11 @@ export default function useFrontDesk() {
     };
   };
 
+  // Tell staff which waiting booking was moved to another room, and where
+  const showReallot = (res) => {
+    if (res?.data?.reallot_message) toast(res.data.reallot_message, { icon: '🔁', duration: 12000 });
+  };
+
   const handleCreateBooking = async (autoCheckIn = false) => {
     const isHourly = bookingType === 'hourly';
     if (!bookingForm.first_name || !bookingForm.phone || !bookingForm.check_in_date) {
@@ -369,7 +387,11 @@ export default function useFrontDesk() {
     }
     setBookingSubmitting(true);
     try {
-      const resResponse = await post('/reservations', createReservationData());
+      const resResponse = await post('/reservations', {
+        ...createReservationData(),
+        reallot_reserved: autoCheckIn || !!displacedBooking,
+      });
+      showReallot(resResponse);
 
       if (isGroupBooking) {
         const groupId = resResponse.data?.data?.group_id || resResponse.data?.group_id;
@@ -663,6 +685,7 @@ export default function useFrontDesk() {
         adjust_rate: transferAdjustRate,
       });
       toast.success(res.data?.message || 'Room transferred successfully');
+      showReallot(res);
       setShowCheckOutModal(false);
       resetCheckOutForm();
       fetchData();
@@ -708,11 +731,12 @@ export default function useFrontDesk() {
   const handleConvertToNightly = async (checkOutDate, ratePerNight) => {
     if (!checkOutData) return;
     try {
-      await put(`/reservations/${checkOutData.id}/convert-to-nightly`, {
+      const res = await put(`/reservations/${checkOutData.id}/convert-to-nightly`, {
         check_out_date: checkOutDate,
         rate_per_night: ratePerNight,
       });
       toast.success('Converted to nightly stay!');
+      showReallot(res);
       setShowCheckOutModal(false);
       fetchData();
     } catch (err) {
@@ -810,6 +834,7 @@ export default function useFrontDesk() {
     useOverrideRefund, setUseOverrideRefund,
     overrideRefundAmount, setOverrideRefundAmount,
     openCancelModal, handleConfirmCancel,
+    displacedBooking, giveRoomToWalkIn,
     // Check-in form state
     idType, setIdType,
     idNumber, setIdNumber,
