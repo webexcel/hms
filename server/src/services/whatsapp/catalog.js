@@ -17,9 +17,9 @@ const CATALOG = {
     label: 'Booking confirmation',
     audience: 'guest',
     when: 'A reservation is made (desk, walk-in or OTA)',
-    text: (d) => t.bookingConfirmation({ ...d, hotelPhone: process.env.HOTEL_WHATSAPP_NUMBER }),
+    text: (d) => t.bookingConfirmation(d),
     params: (d) => [d.guestName, d.reservationNumber, d.checkIn, d.checkOut, d.roomType, inr(d.totalAmount)],
-    suggested: `Dear {{1}}, your booking at ${HOTEL} is confirmed.\n\nReservation: {{2}}\nCheck-in: {{3}}\nCheck-out: {{4}}\nRoom: {{5}}\nTotal: {{6}}\n\nCheck-in is 24 hours: each night runs 24 hours from your check-in time. We look forward to welcoming you.`,
+    suggested: `Dear {{1}}, your booking at ${HOTEL} is confirmed.\n\nReservation: {{2}}\nCheck-in: {{3}}\nCheck-out: {{4}}\nRoom: {{5}}\nTotal: {{6}}\n\nYou can arrive at any time. Each night is valid for 24 hours from the time you check in. Please bring a valid photo ID.`,
   },
   checkin_reminder: {
     label: 'Check-in reminder',
@@ -27,7 +27,15 @@ const CATALOG = {
     when: '8:00 AM on the arrival day',
     text: (d) => t.checkInReminder(d),
     params: (d) => [d.guestName, d.reservationNumber, d.checkIn, d.roomNumber || 'Will be assigned at the desk'],
-    suggested: `Dear {{1}}, this is a reminder that your check-in at ${HOTEL} is today.\n\nReservation: {{2}}\nDate: {{3}}\nRoom: {{4}}\n\nYou can arrive any time; your stay is counted 24 hours from check-in.`,
+    suggested: `Dear {{1}}, this is a reminder that your check-in at ${HOTEL} is today.\n\nReservation: {{2}}\nDate: {{3}}\nRoom: {{4}}\n\nYou can arrive at any time. Your stay is counted for 24 hours per night from check-in. Please bring a valid photo ID.`,
+  },
+  checkin_welcome: {
+    label: 'Welcome at check-in',
+    audience: 'guest',
+    when: 'A guest is checked in (one message for a group)',
+    text: (d) => t.checkInWelcome(d),
+    params: (d) => [d.guestName, d.roomNumber, d.dueTime],
+    suggested: `Dear {{1}}, welcome to ${HOTEL}. You are now checked in.\n\nRoom: {{2}}\nCheck-out by: {{3}}\n\nReply "menu" to this message for room service, your bill or to talk to reception.`,
   },
   checkout_reminder: {
     label: 'Check-out reminder',
@@ -35,7 +43,7 @@ const CATALOG = {
     when: '8:05 AM on the departure day',
     text: (d) => t.checkOutReminder(d),
     params: (d) => [d.guestName, d.roomNumber || '-', d.checkOut, d.dueTime || '24 hours from your check-in time'],
-    suggested: `Dear {{1}}, your check-out from ${HOTEL} (Room {{2}}) is today, {{3}}.\n\nPlease check out by {{4}} and settle your bill at the front desk. Thank you for staying with us.`,
+    suggested: `Dear {{1}}, your check-out from ${HOTEL} (Room {{2}}) is today, {{3}}.\n\nPlease check out by {{4}} and settle your bill at the front desk before you leave. If you would like to stay longer, reply here and reception will confirm.`,
   },
   payment_receipt: {
     label: 'Payment receipt',
@@ -59,7 +67,7 @@ const CATALOG = {
     when: 'A reservation is cancelled',
     text: (d) => t.cancellationNotice(d),
     params: (d) => [d.guestName, d.reservationNumber, d.checkIn, d.checkOut],
-    suggested: `Dear {{1}}, your reservation {{2}} at ${HOTEL} for {{3}} to {{4}} has been cancelled.\n\nIf this was a mistake, please contact us.`,
+    suggested: `Dear {{1}}, your reservation {{2}} at ${HOTEL} for {{3}} to {{4}} has been cancelled.\n\nIf this is a mistake, please reply here or call us straight away.`,
   },
   thank_you: {
     label: 'Thank you after check-out',
@@ -67,7 +75,7 @@ const CATALOG = {
     when: 'A guest checks out',
     text: (d) => t.thankYouAfterCheckout(d),
     params: (d) => [d.guestName, d.reservationNumber],
-    suggested: `Dear {{1}}, thank you for staying at ${HOTEL} (reservation {{2}}). We hope to welcome you again.`,
+    suggested: `Dear {{1}}, thank you for staying at ${HOTEL}. You are now checked out (reservation {{2}}).\n\nIf you left anything behind or have a question about your bill, just reply here.`,
   },
   ota_booking_staff: {
     label: 'New OTA booking (to staff)',

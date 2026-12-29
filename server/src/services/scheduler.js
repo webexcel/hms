@@ -220,6 +220,7 @@ function startScheduler() {
   cron.schedule('5 8 * * *', async () => {
     try {
       const waNotifier = require('./whatsapp/hotelNotifier');
+      const { formatDue } = require('./whatsapp/questions');
       await forEachTenant(async (db) => {
         const { Reservation, Guest, Room } = db;
         const today = dayjs().format('YYYY-MM-DD');
@@ -247,7 +248,7 @@ function startScheduler() {
               checkOut: dayjs(res.check_out_date).format('DD MMM YYYY'),
               roomNumber: res.room?.room_number,
               // 24-hour check-in: due at the same time they checked in
-              dueTime: (() => { const d = getDueCheckout(res); return d ? d.format('hh:mm A') : null; })(),
+              dueTime: formatDue(getDueCheckout(res)?.toDate()),
             });
           }
         }

@@ -4,86 +4,92 @@
  * For production, create matching templates in Meta Business Manager and use sendTemplateMessage().
  */
 
-function bookingConfirmation({ guestName, reservationNumber, checkIn, checkOut, roomType, totalAmount, hotelPhone }) {
-  return `🏨 *Booking Confirmed*
+const HOTEL = 'Hotel Udhayam International';
+const PHONE = '04639-242566';
+const SIGN_OFF = `Thank you,\n${HOTEL}\n${PHONE}`;
+const rs = (n) => `Rs. ${(Math.round((parseFloat(n) || 0) * 100) / 100).toLocaleString('en-IN')}`;
+/** Joins the lines, leaving out any that are false (details we do not have). */
+const lines = (...parts) => parts.filter(x => x !== false && x !== null && x !== undefined).join('\n');
 
-Dear ${guestName},
-
-Your reservation at *Udhayam International* is confirmed!
-
-📋 *Reservation:* ${reservationNumber}
-📅 *Check-in:* ${checkIn}
-📅 *Check-out:* ${checkOut}
-🛏️ *Room Type:* ${roomType}
-💰 *Total:* ₹${totalAmount}
-
-⏰ 24-hour check-in: check in any time — each night is valid for 24 hours from your check-in time
-
-For any queries, call: ${hotelPhone || 'Front Desk'}
-
-Thank you for choosing Udhayam International! 🙏`;
+function bookingConfirmation({ guestName, reservationNumber, checkIn, checkOut, roomType, totalAmount }) {
+  return lines(
+    '*Booking confirmed* ✅', '',
+    `Dear ${guestName},`, '',
+    `Your booking at ${HOTEL}, Thiruchendur is confirmed.`, '',
+    `Reservation: ${reservationNumber}`,
+    `Check-in: ${checkIn}`,
+    `Check-out: ${checkOut}`,
+    `Room: ${roomType}`,
+    `Total: ${rs(totalAmount)}`, '',
+    'You can arrive at any time. Each night is valid for 24 hours from the time you check in. Please bring a valid photo ID.', '',
+    SIGN_OFF,
+  );
 }
 
 function checkInReminder({ guestName, reservationNumber, checkIn, roomNumber }) {
-  return `🔔 *Check-in Reminder*
-
-Dear ${guestName},
-
-Your check-in at *Udhayam International* is today!
-
-📋 *Reservation:* ${reservationNumber}
-📅 *Date:* ${checkIn}
-${roomNumber ? `🚪 *Room:* ${roomNumber}` : ''}
-
-⏰ 24-hour check-in: arrive any time — your stay is counted 24 hours from check-in
-
-We look forward to welcoming you! 🙏`;
+  return lines(
+    '*We look forward to seeing you today* 🙏', '',
+    `Dear ${guestName},`, '',
+    `Your check-in at ${HOTEL} is today.`, '',
+    `Reservation: ${reservationNumber}`,
+    `Date: ${checkIn}`,
+    roomNumber && `Room: ${roomNumber}`, '',
+    'You can arrive at any time. Your stay is counted for 24 hours per night from check-in. Please bring a valid photo ID.', '',
+    'Need directions or arriving late? Just reply here.', '',
+    SIGN_OFF,
+  );
 }
 
-function checkOutReminder({ guestName, reservationNumber, checkOut, roomNumber, dueTime }) {
-  return `🔔 *Check-out Reminder*
+function checkInWelcome({ guestName, roomNumber, dueTime }) {
+  return lines(
+    '*Vanakkam, and welcome!* 🙏', '',
+    `Dear ${guestName},`, '',
+    `Thank you for choosing ${HOTEL}. You are now checked in.`, '',
+    `Room: ${roomNumber}`,
+    `Check-out by: ${dueTime}`, '',
+    'Send "menu" here for room service, your bill or to talk to reception.', '',
+    'We wish you a pleasant stay.', '',
+    `${HOTEL}\n${PHONE}`,
+  );
+}
 
-Dear ${guestName},
-
-This is a reminder that your check-out from *Udhayam International* is today.
-
-📋 *Reservation:* ${reservationNumber}
-🚪 *Room:* ${roomNumber || 'N/A'}
-📅 *Date:* ${checkOut}
-⏰ *Check-out by:* ${dueTime || '24 hours from your check-in time'}
-
-Please visit the front desk to settle your bill. Thank you for your stay! 🙏`;
+function checkOutReminder({ guestName, checkOut, roomNumber, dueTime }) {
+  return lines(
+    '*Check-out reminder*', '',
+    `Dear ${guestName},`, '',
+    `Your check-out from ${HOTEL} is today.`, '',
+    roomNumber && `Room: ${roomNumber}`,
+    `Date: ${checkOut}`,
+    `Check-out by: ${dueTime || '24 hours from your check-in time'}`, '',
+    'Please settle your bill at the front desk before you leave. If you would like to stay longer, reply here and reception will confirm.', '',
+    SIGN_OFF,
+  );
 }
 
 function paymentReceipt({ guestName, invoiceNumber, amount, paymentMethod, balanceDue }) {
-  return `💳 *Payment Received*
-
-Dear ${guestName},
-
-Payment received at *Udhayam International*.
-
-🧾 *Invoice:* ${invoiceNumber}
-💰 *Amount Paid:* ₹${amount}
-💳 *Method:* ${paymentMethod}
-${balanceDue > 0 ? `⚠️ *Balance Due:* ₹${balanceDue}` : '✅ *Fully Paid*'}
-
-Thank you! 🙏`;
+  return lines(
+    '*Payment received* ✅', '',
+    `Dear ${guestName},`, '',
+    'We have received your payment.', '',
+    `Amount: ${rs(amount)}`,
+    `Paid by: ${paymentMethod}`,
+    `Bill: ${invoiceNumber}`,
+    balanceDue > 0 ? `Balance due: ${rs(balanceDue)}` : 'Balance due: Nil (fully paid)', '',
+    SIGN_OFF,
+  );
 }
 
 function cancellationNotice({ guestName, reservationNumber, checkIn, checkOut, reason }) {
-  return `❌ *Booking Cancelled*
-
-Dear ${guestName},
-
-Your reservation at *Udhayam International* has been cancelled.
-
-📋 *Reservation:* ${reservationNumber}
-📅 *Was:* ${checkIn} to ${checkOut}
-${reason ? `📝 *Reason:* ${reason}` : ''}
-
-If this was a mistake, please contact us immediately.
-
-Thank you. 🙏`;
+  return lines(
+    '*Booking cancelled*', '',
+    `Dear ${guestName},`, '',
+    `Your booking at ${HOTEL} has been cancelled.`, '',
+    `Reservation: ${reservationNumber}`,
+    `Dates: ${checkIn} to ${checkOut}`,
+    reason && `Reason: ${reason}`, '',
+    'If this is a mistake, please reply here or call us straight away.', '',
+    SIGN_OFF,
+  );
 }
 
 function otaBookingStaffAlert({ reservationNumber, guestName, channelName, checkIn, checkOut, roomNumber, totalAmount }) {
@@ -102,20 +108,14 @@ Booking auto-confirmed in PMS.`;
 }
 
 function thankYouAfterCheckout({ guestName, reservationNumber }) {
-  return `🙏 *Thank You for Staying with Us!*
-
-Dear ${guestName},
-
-We hope you enjoyed your stay at *Udhayam International*.
-
-📋 *Reservation:* ${reservationNumber}
-
-We'd love to have you back! For future bookings, contact us directly for the best rates.
-
-⭐ If you had a great experience, please leave us a review on Google.
-
-Warm regards,
-*Udhayam International* 🏨`;
+  return lines(
+    '*Thank you for staying with us* 🙏', '',
+    `Dear ${guestName},`, '',
+    `You are now checked out of ${HOTEL} (reservation ${reservationNumber}). We hope you had a comfortable stay.`, '',
+    'If you left anything behind or have a question about your bill, just reply here.', '',
+    'We would be glad to welcome you again.', '',
+    `${HOTEL}\n${PHONE}`,
+  );
 }
 
 function housekeepingAlert({ roomNumber, taskType, priority, notes }) {
@@ -180,6 +180,7 @@ _Udhayam International PMS_`;
 module.exports = {
   bookingConfirmation,
   checkInReminder,
+  checkInWelcome,
   checkOutReminder,
   paymentReceipt,
   cancellationNotice,

@@ -983,6 +983,8 @@ const checkIn = async (req, res, next) => {
       ],
     });
 
+    waNotifier.notifyCheckedIn(req.db, [updated], req.user?.id); // never throws
+
     res.json(updated);
   } catch (error) {
     next(error);
@@ -1941,6 +1943,9 @@ const groupCheckIn = async (req, res, next) => {
       ],
       order: [['is_group_primary', 'DESC'], ['id', 'ASC']],
     });
+
+    const justIn = new Set(reservations.map(r => r.id));
+    waNotifier.notifyCheckedIn(req.db, updated.filter(r => justIn.has(r.id)), req.user?.id); // never throws
 
     res.json({ group_id: groupId, checked_in: reservations.length, reservations: updated });
   } catch (error) {

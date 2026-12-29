@@ -7,6 +7,7 @@ const messenger = require('./messenger');
 const { CATALOG } = require('./catalog');
 const { currentStays } = require('./guestStays');
 const foodOrders = require('./foodOrders');
+const { answerFor, topicsIn } = require('./questions');
 const { owedByOta } = require('../../utils/groupPayments');
 const logger = require('../../utils/logger');
 
@@ -113,6 +114,19 @@ async function handle(db, m, row) {
   if (action === 'menu_reception') {
     await send('auto_answer', { text: 'Reception has your message and will reply here. Please type your question.' });
     return;
+  }
+
+  if (!action && !fromWebsite(m) && topicsIn(m).length) {
+    // Don't talk over staff who are in the middle of a conversation with this guest
+    const staffActive = await db.WhatsAppMessage.count({
+      where: { recipient_phone: phone, message_type: 'chat_reply', created_at: { [Op.gte]: new Date(Date.now() - 60 * 60 * 1000) } },
+    });
+    if (staffActive) return;
+    const answer = answerFor(m, (await currentStays(db, phone)).stays);
+    if (answer) {
+      await send('auto_answer', { text: answer });
+      return;
+    }
   }
 
   // The menu goes out on request, or once when a conversation starts. Never into a chat
