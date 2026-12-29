@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { today as istToday } from '../../../utils/clock';
 import toast from 'react-hot-toast';
 import { useApi } from '../../../hooks/useApi';
 import { formatCurrency } from '../../../utils/formatters';
@@ -9,7 +10,6 @@ const OCC = [
   { adults: 3, label: 'Triple', rate: 'triple_rate', misc: 'triple_misc' },
 ];
 const occFor = (a) => OCC[Math.min(Math.max(a, 1), 3) - 1];
-const istToday = () => new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10);
 const dayDiff = (a, b) => Math.round((new Date(a) - new Date(b)) / 86400000);
 
 // Room's tariff for this many adults (same rule as booking), GST extra

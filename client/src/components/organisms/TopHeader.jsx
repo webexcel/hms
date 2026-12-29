@@ -5,6 +5,7 @@ import { useTheme } from '../../context/ThemeContext';
 import useDocumentTitle from '../../hooks/useDocumentTitle';
 import WhatsAppUnreadButton from '../../features/whatsapp/WhatsAppUnreadButton';
 import GuestOrdersButton from '../../features/restaurant/components/GuestOrdersButton';
+import { OPEN_WORKING_DATE } from './WorkingDate';
 import { capitalize } from '../../utils/formatters';
 
 const PAGE_TITLES = {
@@ -58,6 +59,12 @@ export default function TopHeader() {
         >
           <i className={`bi ${theme === 'light' ? 'bi-moon' : 'bi-sun'}`}></i>
         </button>
+        {['admin', 'manager'].includes(user?.role) && (
+          <button className="header-icon-btn" title="Working date" aria-label="Working date"
+            onClick={() => window.dispatchEvent(new Event(OPEN_WORKING_DATE))}>
+            <i className="bi bi-calendar-event"></i>
+          </button>
+        )}
         {['admin', 'manager', 'restaurant'].includes(user?.role) && <GuestOrdersButton />}
         {['admin', 'manager', 'front_desk'].includes(user?.role) && <WhatsAppUnreadButton />}
         <button className="header-icon-btn" title="Notifications">

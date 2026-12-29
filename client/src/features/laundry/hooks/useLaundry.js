@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
+import { now } from '../../../utils/clock';
 import { useApi } from '../../../hooks/useApi';
 import toast from 'react-hot-toast';
 
@@ -56,7 +57,7 @@ export function useLaundry() {
 
       const todayOrders = ordersList.filter((o) => {
         const d = new Date(o.createdAt || o.created_at).toDateString();
-        return d === new Date().toDateString();
+        return d === now().toDateString();
       });
       const pending = ordersList.filter((o) => o.status === 'pending').length;
       const delivered = todayOrders.filter((o) => o.status === 'delivered').length;

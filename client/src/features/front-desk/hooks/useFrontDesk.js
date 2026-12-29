@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { useApi } from '../../../hooks/useApi';
 import { useAuth } from '../../../context/AuthContext';
 import toast from 'react-hot-toast';
-import dayjs from 'dayjs';
+import dayjs from '../../../utils/clock';
 import { getOtaPayer, isOtaSource } from '../../../utils/otaPayer';
 
 // GST-inclusive rate helper: base rate → display rate (incl. 5% GST)
@@ -125,8 +125,8 @@ export default function useFrontDesk() {
   const [showMealDiscount, setShowMealDiscount] = useState(false);
 
   const resetBookingForm = (room) => {
-    const today = new Date().toISOString().split('T')[0];
-    const tomorrow = new Date(Date.now() + 86400000).toISOString().split('T')[0];
+    const today = dayjs().format('YYYY-MM-DD');
+    const tomorrow = dayjs().add(1, 'day').format('YYYY-MM-DD');
     const rm = room || selectedRoom;
     const r = rm || selectedRoom;
     const hasSingle = r?.single_rate;

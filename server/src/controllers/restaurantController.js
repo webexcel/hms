@@ -1,3 +1,4 @@
+const clock = require('../utils/clock');
 const { Op } = require('sequelize');
 const { recalculateBillingTotals } = require('../utils/billingUtils');
 const { logAudit } = require('../utils/auditLogger');
@@ -258,7 +259,7 @@ const postToRoom = async (req, res, next) => {
       quantity: 1,
       gst_rate: 0,
       hsn_code: '996331',
-      date: new Date(),
+      date: clock.now(),
     });
 
     await order.update({ posted_to_room: true });
@@ -379,7 +380,7 @@ const payOrder = async (req, res, next) => {
     await order.update({
       payment_status: 'paid',
       payment_method: payment_method || 'cash',
-      paid_at: new Date(),
+      paid_at: clock.now(),
       status: 'completed',
     });
 

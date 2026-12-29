@@ -3,7 +3,7 @@ import { useApi } from '../../../hooks/useApi';
 import { useAuth } from '../../../context/AuthContext';
 import { formatCurrency } from '../../../utils/formatters';
 import toast from 'react-hot-toast';
-import dayjs from 'dayjs';
+import dayjs from '../../../utils/clock';
 import { isOtaSource } from '../../../utils/otaPayer';
 
 // GST-inclusive rate helper (5% GST)

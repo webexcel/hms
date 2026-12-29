@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 import { useApi } from '../hooks/useApi';
 import { formatCurrency } from '../utils/formatters';
-import dayjs from 'dayjs';
+import dayjs from '../utils/clock';
 
 const HOTEL_NAME = 'Hotel Udhayam International';
 const HOTEL_ADDRESS = 'Travellers Bungalow Road, Thiruchendur, Thoothukudi, Tamil Nadu 628215';

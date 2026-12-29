@@ -13,7 +13,7 @@ export const PAY_METHODS = [
   { value: 'bank_transfer', label: 'Bank Transfer' },
 ];
 
-export const istToday = () => new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10);
+export { today as istToday } from '../../utils/clock';
 export const eventLabel = (v) => EVENT_TYPES.find(e => e.value === v)?.label || v || '';
 export const sessionOf = (config, key) => (config?.sessions || []).find(s => s.key === key);
 export const sessionLabel = (config, key) => sessionOf(config, key)?.label || key;

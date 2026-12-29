@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import dayjs from 'dayjs';
+import dayjs from '../../../utils/clock';
 import { useApi } from '../../../hooks/useApi';
 import { formatCurrency, capitalize } from '../../../utils/formatters';
 import { toast } from 'react-hot-toast';

@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 import { useApi } from '../hooks/useApi';
 import { formatCurrency, formatDate } from '../utils/formatters';
-import dayjs from 'dayjs';
+import dayjs from '../utils/clock';
 
 const CATEGORY_COLORS = {
   'Room Payment': '#16a34a',

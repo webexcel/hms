@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react';
 import { useApi } from '../hooks/useApi';
 import { useAuth } from '../context/AuthContext';
 import { formatCurrency } from '../utils/formatters';
-import dayjs from 'dayjs';
+import dayjs from '../utils/clock';
 import ShiftBreakup from '../features/shift-handover/components/ShiftBreakup';
 
 const HOTEL_NAME = 'Hotel Udhayam International';
@@ -386,6 +386,13 @@ export default function FormatAReportPage() {
           <strong>{dayjs(report.period_start).format('DD MMM YYYY, hh:mm A')}</strong>
           {' → '}
           <strong>{isBackfill ? dayjs(report.period_end).format('DD MMM YYYY, hh:mm A') : 'now'}</strong>
+        </div>
+      )}
+
+      {report?.closed_money && (
+        <div className="d-print-none mb-3" style={{ background: '#f8fafc', border: '1px solid #cbd5e1', borderRadius: 8, padding: '8px 12px', fontSize: 12, color: '#475569' }}>
+          <i className="bi bi-lock-fill me-1"></i>
+          {report.closed_money.count} payment(s) / restaurant bill(s) of this day are already closed in <strong>{report.closed_money.reports.join(', ')}</strong> — not counted again here.
         </div>
       )}
 

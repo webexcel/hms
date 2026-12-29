@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
+import { now } from '../../../utils/clock';
 import { useApi } from '../../../hooks/useApi';
 import { capitalize } from '../../../utils/formatters';
 import toast from 'react-hot-toast';
@@ -67,7 +68,7 @@ export function useRestaurant() {
 
       const todayOrders = ordersList.filter((o) => {
         const orderDate = new Date(o.created_at || o.createdAt).toDateString();
-        return orderDate === new Date().toDateString();
+        return orderDate === now().toDateString();
       });
       const revenue = todayOrders.reduce((sum, o) => sum + (parseFloat(o.total) || 0), 0);
       const active = ordersList.filter((o) => o.status === 'pending');

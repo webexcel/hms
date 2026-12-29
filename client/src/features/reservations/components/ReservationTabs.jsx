@@ -1,4 +1,4 @@
-import dayjs from 'dayjs';
+import dayjs from '../../../utils/clock';
 import CalendarView from './CalendarView';
 import ListView from './ListView';
 import TimelineView from './TimelineView';

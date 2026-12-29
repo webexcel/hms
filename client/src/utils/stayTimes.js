@@ -1,4 +1,4 @@
-import dayjs from 'dayjs';
+import dayjs from './clock';
 
 /**
  * 24-hour check-in policy: each night is valid for 24 hours from the actual check-in time

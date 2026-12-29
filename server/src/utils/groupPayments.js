@@ -1,3 +1,4 @@
+const clock = require('./clock');
 const { Op } = require('sequelize');
 const { derivePaymentStatus } = require('./billingUtils');
 
@@ -152,7 +153,7 @@ async function settleGroup(db, groupId, { action, amount, method, ref, userId = 
       const billing = await Billing.findOne({ where: { reservation_id: x.reservation_id }, transaction: t });
       await Payment.create({
         billing_id: billing.id, amount: part, payment_type: action === 'refund' ? 'refund' : 'payment',
-        payment_method: method, transaction_ref: ref || null, payment_date: new Date(), received_by: userId,
+        payment_method: method, transaction_ref: ref || null, payment_date: clock.now(), received_by: userId,
         notes: action === 'refund' ? `Group refund (${groupId})` : `Group payment (${groupId})`,
       }, { transaction: t });
       const paid = r2((parseFloat(billing.paid_amount) || 0) + (action === 'refund' ? -part : part));

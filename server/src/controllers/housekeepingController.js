@@ -1,3 +1,4 @@
+const clock = require('../utils/clock');
 const { Op } = require('sequelize');
 
 const listTasks = async (req, res, next) => {
@@ -115,7 +116,7 @@ const updateTask = async (req, res, next) => {
     }
 
     if (updates.status === 'completed') {
-      updates.completed_at = new Date();
+      updates.completed_at = clock.now();
 
       if (task.room_id) {
         await Room.update({ cleanliness_status: 'awaiting_verification' }, { where: { id: task.room_id } });
@@ -268,7 +269,7 @@ const updateMaintenance = async (req, res, next) => {
 
     // When marking as completed, restore room to available
     if (updates.status === 'completed') {
-      updates.completed_at = new Date();
+      updates.completed_at = clock.now();
       if (maintenance.room_id) {
         await Room.update(
           { status: 'available', cleanliness_status: 'dirty' },

@@ -1,4 +1,4 @@
-import dayjs from 'dayjs';
+import dayjs from '../../../utils/clock';
 import { capitalize } from '../../../utils/formatters';
 import { getStatusBadgeClass } from '../hooks/useReservations';
 
