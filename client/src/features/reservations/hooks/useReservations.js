@@ -626,6 +626,10 @@ export default function useReservations() {
       const room = reservation?.room?.room_number || reservation?.room_number || '';
       if (!window.confirm(`Undo check-out${room ? ` for Room ${room}` : ''}?\n\nThe guest will be checked in again and the room marked occupied.`)) return;
     }
+    const bookedIn = String(reservation?.check_in || reservation?.check_in_date || '').slice(0, 10);
+    if (action === 'check_in' && bookedIn && bookedIn < dayjs().format('YYYY-MM-DD')) {
+      if (!window.confirm('This booking is for an earlier date. Check in with the CURRENT time?\n\nIf the guest arrived earlier, press Cancel and check in from Front Desk → Arrivals, where you can enter the real arrival time.')) return;
+    }
     const actionMap = {
       undo_check_out: { endpoint: `/reservations/${reservationId}/undo-check-out`, label: 'Check-out undone' },
       check_in: { endpoint: `/reservations/${reservationId}/check-in`, label: 'Checked in' },

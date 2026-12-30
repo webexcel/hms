@@ -10,7 +10,7 @@ export default function CheckInModal({
   otherRateReason, setOtherRateReason, setAppliedRate, handleApplyRate,
   idType, setIdType, idNumber, setIdNumber,
   depositAmount, setDepositAmount, paymentMode, setPaymentMode, paymentRef, setPaymentRef,
-  commission, setCommission,
+  commission, setCommission, checkInAt, setCheckInAt,
   handleCheckIn, handleGroupCheckIn,
   setCancelData, setRefundMethod, setRefundRef, setRefundPreview,
   setUseOverrideRefund, setOverrideRefundAmount, setShowCancelModal, get,
@@ -239,6 +239,35 @@ export default function CheckInModal({
               </div>
             </div>
 
+            {/* Backdated check-in: the guest arrived earlier but it wasn't entered then */}
+            {(() => {
+              const toLocal = (d) => { const x = new Date(d); x.setMinutes(x.getMinutes() - x.getTimezoneOffset()); return x.toISOString().slice(0, 16); };
+              const nowLocal = toLocal(new Date());
+              const booked = String(checkInData?.check_in_date || '').slice(0, 10);
+              const minAt = booked ? `${booked}T00:00` : undefined;
+              // Booked for an earlier day: start from that date so only the time needs correcting
+              const startAt = booked && booked < nowLocal.slice(0, 10) ? `${booked}T12:00` : nowLocal;
+              return (
+                <div className="col-12">
+                  <div className="form-check">
+                    <input className="form-check-input" type="checkbox" id="backdateCheckin" checked={!!checkInAt}
+                      onChange={e => setCheckInAt(e.target.checked ? startAt : '')} />
+                    <label className="form-check-label" htmlFor="backdateCheckin">Guest arrived earlier (backdate check-in)</label>
+                  </div>
+                  {!!checkInAt && (
+                    <div className="d-flex align-items-center gap-2 mt-2 flex-wrap" style={{ background: '#fff7ed', border: '1px solid #fed7aa', borderRadius: 8, padding: '8px 12px' }}>
+                      <label htmlFor="checkInAt" style={{ fontSize: 13, fontWeight: 600, color: '#9a3412' }}>Arrived at</label>
+                      <input id="checkInAt" type="datetime-local" className="form-control form-control-sm" style={{ width: 210 }}
+                        value={checkInAt} min={minAt} max={nowLocal} onChange={e => setCheckInAt(e.target.value)} />
+                      <small style={{ color: '#9a3412', fontSize: 11 }}>
+                        Up to 30 days back. A deposit entered here counts in the current shift, so don't enter money already in a closed shift.
+                      </small>
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
+
             {/* Deposit Collection Section */}
             <div className="col-12">
               <div style={{ background: 'linear-gradient(135deg, #ecfdf5 0%, #d1fae5 100%)', border: '1px solid #6ee7b7', borderRadius: 12, padding: 16 }}>
@@ -329,7 +358,10 @@ export default function CheckInModal({
             </button>
           )}
           {(() => {
-            const roomDirty = selectedRoom && !['clean', 'inspected'].includes(selectedRoom.cleanliness_status);
+            // Today's cleanliness doesn't matter for a guest who arrived on an earlier day
+            const today = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+            const earlierDay = !!checkInAt && checkInAt.slice(0, 10) < today;
+            const roomDirty = !earlierDay && selectedRoom && !['clean', 'inspected'].includes(selectedRoom.cleanliness_status);
             const missingId = !idNumber || !idNumber.trim();
             const blocked = roomDirty || missingId;
             return (

@@ -170,7 +170,7 @@ export default function ListView({ reservations, loading, actionLoading, onActio
                   <button
                     className="btn-icon"
                     title="Check In"
-                    onClick={() => onAction(res.id, 'check_in')}
+                    onClick={() => onAction(res.id, 'check_in', res)}
                     disabled={isLoading}
                   >
                     <i className="bi bi-box-arrow-in-right"></i>

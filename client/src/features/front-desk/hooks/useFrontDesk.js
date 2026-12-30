@@ -59,6 +59,8 @@ export default function useFrontDesk() {
   const [paymentMode, setPaymentMode] = useState('');
   const [paymentRef, setPaymentRef] = useState('');
   const [commission, setCommission] = useState('');
+  // '' = check in now; otherwise a local 'YYYY-MM-DDTHH:mm' when the guest arrived earlier
+  const [checkInAt, setCheckInAt] = useState('');
 
   // Check-in: Adjust Room Rate
   const [adjustRate, setAdjustRate] = useState(false);
@@ -367,9 +369,14 @@ export default function useFrontDesk() {
       toast.error('Select at least 2 rooms for group booking');
       return;
     }
+    // Past check-in date: don't stamp the arrival as "now" — staff enter the real time from Arrivals
+    const pastDate = bookingForm.check_in_date < dayjs().format('YYYY-MM-DD');
+    const askArrivalTime = autoCheckIn && pastDate;
+    if (askArrivalTime) autoCheckIn = false;
     setBookingSubmitting(true);
     try {
       const resResponse = await post('/reservations', createReservationData());
+      if (askArrivalTime) toast('Not checked in yet: open the booking in Arrivals and tick "Guest arrived earlier"', { duration: 8000 });
 
       if (isGroupBooking) {
         const groupId = resResponse.data?.data?.group_id || resResponse.data?.group_id;
@@ -527,6 +534,7 @@ export default function useFrontDesk() {
     setDepositAmount(0);
     setPaymentMode('');
     setPaymentRef('');
+    setCheckInAt('');
     setCommission(reservation?.ota_commission != null ? String(reservation.ota_commission) : '');
     setAdjustRate(false);
     setNewRate('');
@@ -595,6 +603,7 @@ export default function useFrontDesk() {
         deposit_amount: depositAmount,
         payment_method: paymentMode,
         payment_ref: paymentRef,
+        ...(checkInAt ? { check_in_at: new Date(checkInAt).toISOString() } : {}),
         ...(commission !== '' && Number(commission) >= 0 && { commission: Number(commission) }),
         ...(appliedRate != null && { adjusted_rate: appliedRate, rate_reason: rateReason === 'Other' ? otherRateReason : rateReason }),
       });
@@ -676,7 +685,7 @@ export default function useFrontDesk() {
   // Group check-in handler
   const handleGroupCheckIn = async (groupId) => {
     try {
-      await put(`/reservations/group/${groupId}/check-in`, {});
+      await put(`/reservations/group/${groupId}/check-in`, checkInAt ? { check_in_at: new Date(checkInAt).toISOString() } : {});
       toast.success('All group rooms checked in!');
       setShowCheckInModal(false);
       fetchData();
@@ -796,6 +805,7 @@ export default function useFrontDesk() {
     selectedRoom, setSelectedRoom,
     showRoomModal, setShowRoomModal,
     showCheckInModal, setShowCheckInModal,
+    checkInAt, setCheckInAt,
     showCheckOutModal, setShowCheckOutModal,
     panelTab, setPanelTab,
     checkInData, setCheckInData,

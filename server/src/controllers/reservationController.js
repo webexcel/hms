@@ -395,8 +395,8 @@ const create = async (req, res, next) => {
             ota_payment: otaPayment,
           }, { transaction: t });
 
-          // Mark room as reserved if check-in is today or earlier
-          if (checkIn.isBefore(dayjs().endOf('day'))) {
+          // Mark room as reserved if check-in is today or earlier (never over a guest who is in it now)
+          if (checkIn.isBefore(dayjs().endOf('day')) && roomObj.status !== 'occupied') {
             await roomObj.update({ status: 'reserved' }, { transaction: t });
           }
 
@@ -558,8 +558,8 @@ const create = async (req, res, next) => {
       ota_payment: otaPayment,
     });
 
-    // Only mark room as reserved if check-in is today or earlier
-    if (checkIn.isBefore(dayjs().endOf('day'))) {
+    // Only mark room as reserved if check-in is today or earlier (never over a guest who is in it now)
+    if (checkIn.isBefore(dayjs().endOf('day')) && room.status !== 'occupied') {
       await room.update({ status: 'reserved' });
     }
 
@@ -790,6 +790,72 @@ const update = async (req, res, next) => {
   }
 };
 
+// IST calendar date of a moment, comparable with the DATEONLY booking dates
+const istDate = (d) => new Date(dayjs(d).valueOf() + 330 * 60000).toISOString().slice(0, 10);
+
+// Check-in time: now, or an earlier time when the guest arrived before it was entered (backdated).
+// Must fall within the booked dates, be at most 30 days back, and not overlap another guest's
+// recorded stay in the same room. Throws {status:400}.
+const BACKDATE_CHECKIN_DAYS = 30;
+const resolveCheckInTime = async (Reservation, checkInAt, reservations) => {
+  const now = dayjs();
+  if (!checkInAt) return { at: now.toDate(), backdated: false, earlierDay: false };
+  const fail = (msg) => { throw Object.assign(new Error(msg), { status: 400 }); };
+  const at = dayjs(checkInAt);
+  if (!at.isValid()) fail('Invalid check-in time');
+  if (at.isAfter(now.add(1, 'minute'))) fail('Check-in time cannot be in the future');
+  if (at.isBefore(now.subtract(BACKDATE_CHECKIN_DAYS, 'day'))) fail(`Check-in can be backdated by at most ${BACKDATE_CHECKIN_DAYS} days`);
+  const day = istDate(at);
+  for (const r of reservations) {
+    const label = `Room ${r.room?.room_number || ''}`;
+    if (day < r.check_in_date) fail(`Check-in time is before the booked check-in date of ${label} (${dayjs(r.check_in_date).format('DD/MM/YYYY')}). Change the booking dates first.`);
+    if (day > r.check_out_date) fail(`Check-in time is after the booked check-out date of ${label} (${dayjs(r.check_out_date).format('DD/MM/YYYY')})`);
+    const other = await Reservation.findOne({
+      where: {
+        room_id: r.room_id,
+        id: { [Op.ne]: r.id },
+        status: { [Op.in]: ['checked_in', 'checked_out'] },
+        actual_check_in: { [Op.lte]: at.toDate() },
+        [Op.or]: [{ actual_check_out: null }, { actual_check_out: { [Op.gt]: at.toDate() } }],
+      },
+    });
+    if (other) fail(`${label} had another guest (${other.reservation_number}) at that time`);
+  }
+  return { at: at.toDate(), backdated: now.diff(at, 'minute') >= 5, earlierDay: day < istDate(now) };
+};
+
+// A past stay entered late must not disturb whoever has the room now: true when the stay's booked
+// dates are over and another guest is in the room, or has it reserved from today or earlier.
+const roomHeldByOther = async (Reservation, reservation, options = {}) => {
+  const today = istDate(new Date());
+  if (reservation.check_out_date > today) return false;
+  const others = await Reservation.count({
+    where: {
+      room_id: reservation.room_id,
+      id: { [Op.ne]: reservation.id },
+      [Op.or]: [
+        { status: 'checked_in' },
+        {
+          status: { [Op.in]: ['pending', 'confirmed'] },
+          check_in_date: { [Op.lte]: today },
+          check_out_date: { [Op.gt]: today },
+        },
+      ],
+    },
+    ...options,
+  });
+  return others > 0;
+};
+
+const logBackdatedCheckIn = (req, reservation, at) => {
+  if (!req.db.AuditLog) return;
+  logAudit(req.db.AuditLog, {
+    action: 'backdated_check_in', entity_type: 'Reservation', entity_id: reservation.id,
+    user_id: req.user?.id, ip_address: req.ip,
+    new_values: { actual_check_in: at, entered_at: new Date(), room: reservation.room?.room_number },
+  }).catch(() => {});
+};
+
 // PUT /:id/check-in - Check in a guest
 const checkIn = async (req, res, next) => {
   try {
@@ -806,6 +872,10 @@ const checkIn = async (req, res, next) => {
       return res.status(400).json({ message: 'Reservation cannot be checked in with current status' });
     }
 
+    let inTime;
+    try { inTime = await resolveCheckInTime(Reservation, req.body?.check_in_at, [reservation]); }
+    catch (e) { if (e.status !== 400) throw e; return res.status(400).json({ message: e.message }); }
+
     // Update guest ID proof if provided in request
     const { id_proof_type, id_proof_number } = req.body;
     if (id_proof_type && id_proof_number && reservation.guest) {
@@ -819,22 +889,21 @@ const checkIn = async (req, res, next) => {
       return res.status(400).json({ message: 'ID proof is required for check-in. Please provide ID type and number.' });
     }
 
-    // Block check-in if room is dirty or being cleaned
+    // Block check-in if room is dirty or being cleaned. Today's cleanliness says nothing about
+    // a guest who arrived on an earlier day.
     const roomCleanStatus = reservation.room?.cleanliness_status;
-    if (roomCleanStatus && !['clean', 'inspected'].includes(roomCleanStatus)) {
+    if (!inTime.earlierDay && roomCleanStatus && !['clean', 'inspected'].includes(roomCleanStatus)) {
       const statusLabel = roomCleanStatus === 'dirty' ? 'dirty' : roomCleanStatus === 'in_progress' ? 'being cleaned' : roomCleanStatus === 'awaiting_verification' ? 'awaiting verification' : roomCleanStatus === 'out_of_order' ? 'out of order' : roomCleanStatus;
       return res.status(400).json({ message: `Room ${reservation.room.room_number} is ${statusLabel}. Please clean the room before check-in.` });
     }
 
-    const now = dayjs();
     const isHourlyRes = reservation.booking_type === 'hourly';
     // 24-hour check-in: always record the real arrival time — the stay (24h per night) is counted
-    // from it. Payments are also recorded at the real time; the current shift handover picks up
-    // everything since the last close, so nothing needs backdating into an earlier day.
-    const isBackdatedCheckIn = false;
-    const effectiveCheckInTime = now.toDate();
+    // from it. Payments are recorded when entered, even for a backdated check-in; the current shift
+    // handover picks up everything since the last close, so closed shifts don't change.
+    const effectiveCheckInTime = inTime.at;
     const expectedCheckoutTime = isHourlyRes
-      ? now.add(reservation.expected_hours || 3, 'hour').toDate()
+      ? dayjs(inTime.at).add(reservation.expected_hours || 3, 'hour').toDate()
       : null;
 
     // OM rate adjustment at check-in: apply adjusted rate before billing is generated
@@ -869,7 +938,11 @@ const checkIn = async (req, res, next) => {
       ...commissionUpdate,
     });
 
-    await reservation.room.update({ status: 'occupied' });
+    if (inTime.backdated) logBackdatedCheckIn(req, reservation, inTime.at);
+
+    if (!(inTime.earlierDay && await roomHeldByOther(Reservation, reservation))) {
+      await reservation.room.update({ status: 'occupied' });
+    }
 
     const depositNow = parseFloat(req.body.deposit_amount) || 0;
     const advancePaid = (parseFloat(reservation.advance_paid) || 0) + depositNow;
@@ -897,7 +970,6 @@ const checkIn = async (req, res, next) => {
           payment_method: req.body.payment_mode || 'cash',
           payment_type: 'payment',
           notes: 'Advance / Deposit',
-          ...(isBackdatedCheckIn ? { payment_date: effectiveCheckInTime, created_at: effectiveCheckInTime } : {}),
         });
       }
       await createReservationBillingItems(BillingItem, newBilling.id, reservation, reservation.room);
@@ -934,7 +1006,6 @@ const checkIn = async (req, res, next) => {
           payment_method: req.body.payment_mode || 'cash',
           payment_type: 'payment',
           notes: 'Advance / Deposit',
-          ...(isBackdatedCheckIn ? { payment_date: effectiveCheckInTime, created_at: effectiveCheckInTime } : {}),
         });
       }
       const existingRoomItem = await BillingItem.findOne({ where: { billing_id: existingBilling.id, item_type: 'room_charge' } });
@@ -960,7 +1031,6 @@ const checkIn = async (req, res, next) => {
             payment_method: 'ota_collected',
             payment_type: 'payment',
             notes: 'OTA / agent commission (collected by channel)',
-            ...(isBackdatedCheckIn ? { payment_date: effectiveCheckInTime, created_at: effectiveCheckInTime } : {}),
           });
           await billing.update({
             paid_amount: (parseFloat(billing.paid_amount) || 0) + commissionUpdate.ota_commission,
@@ -1079,17 +1149,22 @@ const checkOut = async (req, res, next) => {
         status: 'checked_in',
       },
     });
-    if (otherActive === 0) {
+    // Past stay entered late: the room belongs to another guest now — no status change, no cleaning task
+    const leaveRoom = outTime.backdated
+      && (otherActive > 0 || (reservation.room.status === 'reserved' && await roomHeldByOther(Reservation, reservation)));
+    if (otherActive === 0 && !leaveRoom) {
       await reservation.room.update({ status: 'cleaning', cleanliness_status: 'dirty' });
     }
 
-    await HousekeepingTask.create({
-      room_id: reservation.room_id,
-      task_type: 'cleaning',
-      status: 'pending',
-      priority: 'high',
-      notes: `Checkout cleaning for reservation ${reservation.reservation_number}`,
-    });
+    if (!leaveRoom) {
+      await HousekeepingTask.create({
+        room_id: reservation.room_id,
+        task_type: 'cleaning',
+        status: 'pending',
+        priority: 'high',
+        notes: `Checkout cleaning for reservation ${reservation.reservation_number}`,
+      });
+    }
 
     // Sync inventory after checkout
     inventorySync.handleInventoryChange(req.db, reservation.id).catch(() => {});
@@ -1885,6 +1960,10 @@ const groupCheckIn = async (req, res, next) => {
       return res.status(400).json({ message: 'No reservations available for check-in in this group' });
     }
 
+    let inTime;
+    try { inTime = await resolveCheckInTime(Reservation, req.body?.check_in_at, reservations); }
+    catch (e) { if (e.status !== 400) throw e; return res.status(400).json({ message: e.message }); }
+
     // Check ID proof for primary guest
     const primary = reservations.find(r => r.is_group_primary) || reservations[0];
     const { id_proof_type, id_proof_number } = req.body;
@@ -1900,10 +1979,12 @@ const groupCheckIn = async (req, res, next) => {
       for (const reservation of reservations) {
         await reservation.update({
           status: 'checked_in',
-          actual_check_in: dayjs().toDate(),
+          actual_check_in: inTime.at,
         }, { transaction: t });
 
-        await reservation.room.update({ status: 'occupied' }, { transaction: t });
+        if (!(inTime.earlierDay && await roomHeldByOther(Reservation, reservation, { transaction: t }))) {
+          await reservation.room.update({ status: 'occupied' }, { transaction: t });
+        }
 
         const advancePaid = parseFloat(reservation.advance_paid) || 0;
         const existingBilling = await Billing.findOne({ where: { reservation_id: reservation.id }, transaction: t });
@@ -1926,6 +2007,8 @@ const groupCheckIn = async (req, res, next) => {
         }
       }
     });
+
+    if (inTime.backdated) reservations.forEach(r => logBackdatedCheckIn(req, r, inTime.at));
 
     await spreadGroupPayment(req, groupId);
 
@@ -2017,17 +2100,22 @@ const groupCheckOut = async (req, res, next) => {
           },
           transaction: t,
         });
-        if (otherActive === 0) {
+        // Past stay entered late: the room belongs to another guest now — leave it as it is
+        const leaveRoom = outTime.backdated
+          && (otherActive > 0 || (reservation.room.status === 'reserved' && await roomHeldByOther(Reservation, reservation, { transaction: t })));
+        if (otherActive === 0 && !leaveRoom) {
           await reservation.room.update({ status: 'cleaning', cleanliness_status: 'dirty' }, { transaction: t });
         }
 
-        await HousekeepingTask.create({
-          room_id: reservation.room_id,
-          task_type: 'cleaning',
-          status: 'pending',
-          priority: 'high',
-          notes: `Checkout cleaning for group ${groupId}, reservation ${reservation.reservation_number}`,
-        }, { transaction: t });
+        if (!leaveRoom) {
+          await HousekeepingTask.create({
+            room_id: reservation.room_id,
+            task_type: 'cleaning',
+            status: 'pending',
+            priority: 'high',
+            notes: `Checkout cleaning for group ${groupId}, reservation ${reservation.reservation_number}`,
+          }, { transaction: t });
+        }
       }
     });
 
