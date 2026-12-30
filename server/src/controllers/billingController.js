@@ -1,3 +1,4 @@
+const clock = require('../utils/clock');
 const { Op } = require('sequelize');
 const PDFDocument = require('pdfkit');
 const { getRoomGstRate, getGstRateByItemType, calculateGst, getHsnCode } = require('../utils/gst');
@@ -236,7 +237,7 @@ const addItem = async (req, res, next) => {
       gst_rate: gstRate,
       gst_amount: gstResult.totalGst,
       hsn_code: hsnCode,
-      date: new Date(),
+      date: clock.now(),
     });
 
     await recalculateBillingTotals(billing, BillingItem);
@@ -433,7 +434,7 @@ const recordPayment = async (req, res, next) => {
 const getStats = async (req, res, next) => {
   try {
     const { Billing, Reservation, sequelize } = req.db;
-    const dayjs = require('dayjs');
+    const { dayjs } = clock;
     const dateParam = req.query.date;
     const targetDate = (dateParam ? dayjs(dateParam) : dayjs()).format('YYYY-MM-DD');
 
@@ -1126,7 +1127,7 @@ const recordGroupPayment = async (req, res, next) => {
         amount: payForThis,
         payment_method: req.body.payment_method || 'cash',
         transaction_ref: req.body.transaction_ref || req.body.reference_number || null,
-        payment_date: req.body.payment_date || new Date(),
+        payment_date: req.body.payment_date || clock.now(),
         notes: `Group payment (${groupId})`,
       });
 

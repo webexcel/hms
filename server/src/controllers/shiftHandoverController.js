@@ -1,9 +1,10 @@
 const { Op } = require('sequelize');
 const dayjs = require('dayjs');
 const logger = require('../utils/logger');
+const clock = require('../utils/clock');
 const { getPagination, getPagingData } = require('../utils/pagination');
 const waNotifier = require('../services/whatsapp/hotelNotifier');
-const { faKey, isRealFaClose, today: todayYmd, yesterday: yesterdayYmd, ymd } = require('../utils/shiftClose');
+const { faKey, isRealFaClose, faPeriodStartAfter, today: todayYmd, yesterday: yesterdayYmd, ymd } = require('../utils/shiftClose');
 
 const list = async (req, res, next) => {
   try {
@@ -128,6 +129,8 @@ const create = async (req, res, next) => {
     if (handover.shift_date) {
       const sd = ymd(handover.shift_date);
       if (sd < yesterdayYmd()) isBackfill = true;
+      // Catching up on a past working date: every past day is entered and closed on its own
+      else if (sd < todayYmd() && clock.workingDate()) isBackfill = true;
       else if (sd < todayYmd()) {
         const others = await ShiftHandover.findAll({
           where: { report_number: { [Op.regexp]: '^FA-[0-9]+$' }, id: { [Op.ne]: handover.id } },
@@ -166,7 +169,7 @@ const create = async (req, res, next) => {
 
       // Find the previous handover to determine this shift's period
       const prevHandover = await findLastRealClose(ShiftHandover, handover.id);
-      const periodStart = prevHandover ? new Date(prevHandover.created_at || prevHandover.createdAt) : new Date(0);
+      const periodStart = prevHandover ? faPeriodStartAfter(prevHandover) : new Date(0);
       const periodEnd = new Date(handover.created_at || handover.createdAt);
       const periodWhere = { shift_handover_id: null, created_at: { [Op.between]: [periodStart, periodEnd] } };
 
@@ -466,7 +469,7 @@ const createHrHandover = async (req, res, next) => {
       amount: parseFloat(amount),
       given_to,
       notes: notes || null,
-      shift_date: shift_date || dayjs().format('YYYY-MM-DD'),
+      shift_date: shift_date || clock.today(),
       shift: shift || null,
       created_by: req.user?.id || null,
     });
@@ -496,7 +499,7 @@ const createOtherReceipt = async (req, res, next) => {
       received_from: String(received_from || '').trim().slice(0, 100) || null,
       notes: String(notes || '').trim().slice(0, 255) || null,
       payment_method: method,
-      shift_date: shift_date || dayjs().format('YYYY-MM-DD'),
+      shift_date: shift_date || clock.today(),
       shift: shift || null,
       created_by: req.user?.id || null,
     });
@@ -544,7 +547,7 @@ const listHrHandovers = async (req, res, next) => {
   try {
     const { HrHandover } = req.db;
     const { date } = req.query;
-    const reportDate = date || dayjs().format('YYYY-MM-DD');
+    const reportDate = date || clock.today();
     const records = await HrHandover.findAll({
       where: { shift_date: reportDate },
       order: [['created_at', 'ASC']],
@@ -612,17 +615,20 @@ const findLastRealClose = async (ShiftHandover, beforeId = null) => {
   return recent.find((h) => isRealFaClose(h, recent)) || null;
 };
 
-// Where a past-date report starts: that day's midnight, or the last saved close if it was made that day
+// Where a past-date report starts: that day's midnight, or the last saved close if it closed a shift
+// of that same day. (A report saved that day for an EARLIER date says nothing about this day, and
+// entries typed in on a working date carry the time they were typed, so those start at midnight.)
 const backfillStart = (lastHandover, reportDate) => {
   const t = lastHandover?.created_at || lastHandover?.createdAt;
-  return t && ymd(t) === reportDate ? new Date(t) : dayjs(reportDate).startOf('day').toDate();
+  const closedThatDay = t && ymd(t) === reportDate && ymd(lastHandover.shift_date) === reportDate;
+  return closedThatDay && !clock.workingDate() ? new Date(t) : dayjs(reportDate).startOf('day').toDate();
 };
 
 const getFormatA = async (req, res, next) => {
   try {
     const { Room, Guest, Reservation, Payment, Billing, RestaurantOrder, ShiftHandover } = req.db;
     const { date } = req.query;
-    const reportDate = date || dayjs().format('YYYY-MM-DD');
+    const reportDate = date || clock.today();
     let dayEnd = dayjs(reportDate).endOf('day').toDate();
 
     // Find last saved shift — use its timestamp as the start for this shift's data
@@ -639,7 +645,7 @@ const getFormatA = async (req, res, next) => {
     // Yesterday is still the running shift while its Shift 2 isn't closed and nothing later has
     // been closed: the night shift being closed after midnight
     let isCurrentShift = !dayjs(reportDate).isBefore(dayjs(), 'day');
-    if (!isCurrentShift && reportDate === yesterdayYmd()) {
+    if (!isCurrentShift && reportDate === yesterdayYmd() && !clock.workingDate()) {
       const later = await ShiftHandover.count({
         where: {
           report_number: { [Op.regexp]: '^FA-[0-9]+$' },
@@ -656,9 +662,9 @@ const getFormatA = async (req, res, next) => {
       const lastClose = await findLastRealClose(ShiftHandover);
       const lastCloseTime = lastClose && (lastClose.created_at || lastClose.createdAt);
       if (lastCloseTime) {
-        dayStart = new Date(lastCloseTime);
+        dayStart = faPeriodStartAfter(lastClose);
         const backfills = await ShiftHandover.findAll({
-          where: { report_number: { [Op.regexp]: '^FA-[0-9]+$' }, id: { [Op.gt]: lastClose.id } },
+          where: { report_number: { [Op.regexp]: '^FA-[0-9]+$' }, id: { [Op.gte]: lastClose.id } },
           attributes: ['id'], raw: true,
         });
         if (backfills.length) {
@@ -671,6 +677,17 @@ const getFormatA = async (req, res, next) => {
     } else {
       dayStart = backfillStart(lastHandover, reportDate);
     }
+    // Past date with a shift still to save: only money no saved report has counted yet, so the day's
+    // second shift doesn't repeat the first. Once both shifts are saved the whole day is shown.
+    let openOnly = {};
+    if (!isCurrentShift) {
+      const saved = (await ShiftHandover.findAll({
+        where: { shift_date: reportDate, report_number: { [Op.regexp]: '^FA-[0-9]+$' } },
+        attributes: ['shift'], raw: true,
+      })).map((h) => h.shift);
+      const bothSaved = saved.some((x) => ['shift_1', 'morning'].includes(x)) && saved.some((x) => ['shift_2', 'night'].includes(x));
+      if (!bothSaved) openOnly = { shift_handover_id: null };
+    }
     // Payments: by payment_date in the window. For the current shift also include payments
     // ENTERED since the last close but dated earlier (e.g. backdated check-in advances).
     const paymentWindow = isCurrentShift
@@ -678,7 +695,7 @@ const getFormatA = async (req, res, next) => {
           { payment_date: { [Op.between]: [dayStart, dayEnd] } },
           { created_at: { [Op.between]: [dayStart, dayEnd] } },
         ], ...notInBackfill }
-      : { payment_date: { [Op.between]: [dayStart, dayEnd] } };
+      : { payment_date: { [Op.between]: [dayStart, dayEnd] }, ...openOnly };
 
     // 1. Room-wise status with guest details
     const rooms = await Room.findAll({
@@ -890,7 +907,7 @@ const getFormatA = async (req, res, next) => {
               { paid_at: { [Op.between]: [dayStart, dayEnd] } },
               { paid_at: null, created_at: { [Op.between]: [dayStart, dayEnd] } },
             ], ...notInBackfill }
-          : { created_at: { [Op.between]: [dayStart, dayEnd] } }),
+          : { created_at: { [Op.between]: [dayStart, dayEnd] }, ...openOnly }),
         status: { [Op.ne]: 'cancelled' },
         room_id: null,
         payment_status: 'paid',
@@ -907,6 +924,30 @@ const getFormatA = async (req, res, next) => {
     }
     Object.keys(restaurantByMethod).forEach(k => { restaurantByMethod[k] = Math.round(restaurantByMethod[k] * 100) / 100; });
     const totalRestaurantBills = Math.round(restaurantOrders.reduce((sum, o) => sum + (parseFloat(o.total) || 0), 0) * 100) / 100;
+
+    // Money of this past date left out above because a saved report already counted it — only mentioned
+    let closedMoney = null;
+    if ('shift_handover_id' in openOnly) {
+      const inDay = { [Op.between]: [dayStart, dayEnd] };
+      const closed = { [Op.ne]: null };
+      const [pays, orders] = await Promise.all([
+        Payment.findAll({
+          where: { payment_date: inDay, shift_handover_id: closed, payment_method: { [Op.ne]: 'ota_collected' } },
+          attributes: ['shift_handover_id'], raw: true,
+        }),
+        RestaurantOrder.findAll({
+          where: { created_at: inDay, shift_handover_id: closed, room_id: null, payment_status: 'paid', status: { [Op.ne]: 'cancelled' } },
+          attributes: ['shift_handover_id'], raw: true,
+        }),
+      ]);
+      const rows = [...pays, ...orders];
+      if (rows.length) {
+        const reps = await ShiftHandover.findAll({
+          where: { id: [...new Set(rows.map((r) => r.shift_handover_id))] }, attributes: ['report_number'], raw: true,
+        });
+        closedMoney = { count: rows.length, reports: reps.map((r) => r.report_number).filter(Boolean) };
+      }
+    }
 
     // Walk-in restaurant bills NOT yet paid (no payment mode) — not counted above; warn before closing
     const unpaidRestaurantOrders = await RestaurantOrder.findAll({
@@ -1145,6 +1186,7 @@ const getFormatA = async (req, res, next) => {
       fo_expenses: foExpenses,
       total_fo_expenses: totalFoExpenses,
       closed_fo_expenses: closedFoExpenses,
+      closed_money: closedMoney,
       collection_by_method: collectionByMethodRounded,
       cash_advances_by_method: cashAdvancesRounded,
       cash_checkout_by_method: cashCheckoutRounded,

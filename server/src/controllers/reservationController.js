@@ -1,5 +1,6 @@
 const { Op } = require('sequelize');
-const dayjs = require('dayjs');
+const clock = require('../utils/clock');
+const { dayjs } = clock;
 const { getPagination, getPagingData } = require('../utils/pagination');
 const { recalculateBillingTotals, createEmptyBilling, createReservationBillingItems, derivePaymentStatus } = require('../utils/billingUtils');
 
@@ -802,8 +803,10 @@ const resolveCheckInTime = async (Reservation, checkInAt, reservations) => {
   if (!checkInAt) return { at: now.toDate(), backdated: false, earlierDay: false };
   const fail = (msg) => { throw Object.assign(new Error(msg), { status: 400 }); };
   const at = dayjs(checkInAt);
+  // On a past working date the whole of that day has already happened
+  const latest = clock.workingDate() ? now.endOf('day') : now.add(1, 'minute');
   if (!at.isValid()) fail('Invalid check-in time');
-  if (at.isAfter(now.add(1, 'minute'))) fail('Check-in time cannot be in the future');
+  if (at.isAfter(latest)) fail('Check-in time cannot be in the future');
   if (at.isBefore(now.subtract(BACKDATE_CHECKIN_DAYS, 'day'))) fail(`Check-in can be backdated by at most ${BACKDATE_CHECKIN_DAYS} days`);
   const day = istDate(at);
   for (const r of reservations) {
@@ -821,13 +824,13 @@ const resolveCheckInTime = async (Reservation, checkInAt, reservations) => {
     });
     if (other) fail(`${label} had another guest (${other.reservation_number}) at that time`);
   }
-  return { at: at.toDate(), backdated: now.diff(at, 'minute') >= 5, earlierDay: day < istDate(now) };
+  return { at: at.toDate(), backdated: now.diff(at, 'minute') >= 5, earlierDay: day < clock.today() };
 };
 
 // A past stay entered late must not disturb whoever has the room now: true when the stay's booked
 // dates are over and another guest is in the room, or has it reserved from today or earlier.
 const roomHeldByOther = async (Reservation, reservation, options = {}) => {
-  const today = istDate(new Date());
+  const today = clock.today(); // the working date, when staff are entering a past day
   if (reservation.check_out_date > today) return false;
   const others = await Reservation.count({
     where: {
@@ -1063,10 +1066,19 @@ const checkIn = async (req, res, next) => {
 // Must not be in the future, before any check-in, or more than 7 days back. Throws {status:400}.
 const resolveCheckOutTime = (checkOutAt, reservations) => {
   const now = dayjs();
-  if (!checkOutAt) return { at: now.toDate(), backdated: false };
+  if (!checkOutAt) {
+    // Working date: the guest may have checked in later in that day than the time it is now
+    const later = clock.workingDate() && reservations.find((r) => r.actual_check_in && now.isBefore(dayjs(r.actual_check_in)));
+    if (later) {
+      throw Object.assign(new Error(`Room ${later.room?.room_number || ''} checked in at ${dayjs(later.actual_check_in).format('DD/MM/YYYY hh:mm A')}. Tick "Choose the check-out time" and enter when they left.`), { status: 400 });
+    }
+    return { at: now.toDate(), backdated: false };
+  }
   const at = dayjs(checkOutAt);
+  // On a past working date the whole of that day has already happened
+  const latest = clock.workingDate() ? now.endOf('day') : now.add(1, 'minute');
   if (!at.isValid()) throw Object.assign(new Error('Invalid check-out time'), { status: 400 });
-  if (at.isAfter(now.add(1, 'minute'))) throw Object.assign(new Error('Check-out time cannot be in the future'), { status: 400 });
+  if (at.isAfter(latest)) throw Object.assign(new Error('Check-out time cannot be in the future'), { status: 400 });
   if (at.isBefore(now.subtract(7, 'day'))) throw Object.assign(new Error('Check-out can be backdated by at most 7 days'), { status: 400 });
   for (const r of reservations) {
     if (r.actual_check_in && at.isBefore(dayjs(r.actual_check_in))) {
@@ -1125,7 +1137,7 @@ const checkOut = async (req, res, next) => {
               unit_price: hourlyRate,
               amount: overstayCharge,
               quantity: overstayHours,
-              date: new Date(),
+              date: clock.now(),
             },
           });
         }
@@ -1350,7 +1362,7 @@ const cancel = async (req, res, next) => {
             payment_type: 'refund',
             payment_method: req.body.refund_method || 'cash',
             transaction_ref: req.body.refund_reference || null,
-            payment_date: new Date(),
+            payment_date: clock.now(),
             notes: `Refund (${refundPercent}%) for cancelled reservation ${reservation.reservation_number}. ${ruleLabel}`,
           });
           // Update billing's paid_amount to reflect net after refund
@@ -1487,7 +1499,7 @@ const moveAdvance = async (req, res, next) => {
 
 // ─── Change occupancy (e.g. Double → Triple) for a guest already checked in ───
 const r2 = (n) => Math.round(n * 100) / 100;
-const istToday = () => new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10);
+const istToday = () => clock.today();
 const miscForAdults = (room, adults) => {
   if (!room) return 0;
   if (adults === 1) return parseFloat(room.single_misc) || 0;
@@ -1506,7 +1518,7 @@ const repriceTail = async (BillingItem, billingId, items, nights, unit, { itemTy
   const make = async (qty) => created.push(await BillingItem.create({
     billing_id: billingId, item_type: itemType, description: describe(qty, unit),
     quantity: qty, unit_price: unit, amount: r2(qty * unit),
-    gst_rate: gstRate(r2(qty * unit)), hsn_code: hsn, date: new Date(),
+    gst_rate: gstRate(r2(qty * unit)), hsn_code: hsn, date: clock.now(),
   }));
   for (const it of sorted) {
     if (left <= 0) break;
@@ -2435,7 +2447,7 @@ const convertToNightly = async (req, res, next) => {
         amount: Math.round(totalAmount * 100) / 100,
         gst_rate: getGstRateByItemType('room_charge', totalAmount),
         hsn_code: getHsnCode('room_charge'),
-        date: new Date(),
+        date: clock.now(),
       });
       await recalculateBillingTotals(billing, BillingItem);
     }
@@ -2685,7 +2697,7 @@ const checkOutSummaryPdf = async (req, res, next) => {
       pdfRow(doc, 'Stay Type:', `Short Stay — ${reservation.expected_hours || '-'} hours`, 50, y);
       y += 16;
       pdfRow(doc, 'Check-in:', dayjs(reservation.actual_check_in || reservation.check_in_date).format('DD/MM/YYYY HH:mm'), 50, y);
-      pdfRow(doc, 'Check-out:', dayjs(reservation.actual_check_out || new Date()).format('DD/MM/YYYY HH:mm'), 300, y, 80);
+      pdfRow(doc, 'Check-out:', dayjs(reservation.actual_check_out || clock.now()).format('DD/MM/YYYY HH:mm'), 300, y, 80);
     } else {
       pdfRow(doc, 'Check-in:', dayjs(reservation.check_in_date).format('DD/MM/YYYY'), 50, y);
       pdfRow(doc, 'Check-out:', dayjs(reservation.actual_check_out || reservation.check_out_date).format('DD/MM/YYYY'), 300, y, 80);

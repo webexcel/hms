@@ -1,4 +1,4 @@
-import dayjs from 'dayjs';
+import dayjs from '../../../utils/clock';
 import { formatCurrency } from '../../../utils/formatters';
 
 const STAT_CONFIG = [

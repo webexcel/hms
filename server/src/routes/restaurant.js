@@ -3,6 +3,7 @@ const router = express.Router();
 const { authenticate, authorize } = require('../middleware/auth');
 const {
   listOrders,
+  guestPending,
   createOrder,
   updateOrder,
   postToRoom,
@@ -21,6 +22,7 @@ router.use(authenticate);
 
 // Order routes
 router.get('/orders', listOrders);
+router.get('/orders/guest-pending', authorize('admin', 'manager', 'restaurant'), guestPending);
 router.post('/orders', authorize('admin', 'manager', 'restaurant'), createOrder);
 router.put('/orders/:id', authorize('admin', 'manager', 'restaurant'), updateOrder);
 router.put('/orders/:id/status', authorize('admin', 'manager', 'restaurant'), updateOrder);

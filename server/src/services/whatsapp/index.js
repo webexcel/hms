@@ -53,6 +53,45 @@ async function sendTextMessage(to, text) {
 }
 
 /**
+ * Send text with up to 3 reply buttons. Like plain text, it only reaches people who wrote
+ * to the hotel in the last 24 hours.
+ */
+async function sendButtons(to, text, buttons) {
+  if (!isEnabled()) return null;
+
+  const phone = formatPhone(to);
+  const config = getConfig();
+
+  try {
+    const { data } = await axios.post(
+      `${WHATSAPP_API_URL}/${config.phoneNumberId}/messages`,
+      {
+        messaging_product: 'whatsapp',
+        recipient_type: 'individual',
+        to: phone,
+        type: 'interactive',
+        interactive: {
+          type: 'button',
+          body: { text },
+          action: { buttons: buttons.map(({ id, title }) => ({ type: 'reply', reply: { id, title } })) },
+        },
+      },
+      {
+        headers: {
+          Authorization: `Bearer ${config.accessToken}`,
+          'Content-Type': 'application/json',
+        },
+      }
+    );
+    logger.info(`WhatsApp buttons sent to ${phone}`);
+    return data;
+  } catch (err) {
+    logger.error('WhatsApp buttons send failed:', err.response?.data || err.message);
+    throw err;
+  }
+}
+
+/**
  * Send a WhatsApp template message (pre-approved by Meta).
  */
 async function sendTemplateMessage(to, templateName, languageCode, components = []) {
@@ -150,6 +189,7 @@ function formatPhone(phone) {
 module.exports = {
   isEnabled,
   sendTextMessage,
+  sendButtons,
   sendTemplateMessage,
   sendDocument,
   formatPhone,

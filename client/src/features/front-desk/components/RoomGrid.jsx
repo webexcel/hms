@@ -1,4 +1,5 @@
 import { STATUS_FILTERS, LEGEND_ITEMS } from '../hooks/useFrontDesk';
+import { now } from '../../../utils/clock';
 import { capitalize } from '../../../utils/formatters';
 import { getDueCheckout, formatDue } from '../../../utils/stayTimes';
 import { getOtaName, getOtaTag } from '../../../utils/otaPayer';
@@ -64,7 +65,7 @@ export default function RoomGrid({ activeFilter, setActiveFilter, sortedFloors, 
                 .map(rm => (
                   <div
                     key={rm.id}
-                    className={`fd-room ${rm.status}${rm.cleanliness_status === 'dirty' || rm.status === 'cleaning' ? ' fd-dirty' : ''}${rm.cleanliness_status === 'out_of_order' ? ' fd-out-of-order' : ''}${(() => { const res = [...activeReservations, ...arrivals, ...departures].find(r => (r.room_id || r.room?.id) === rm.id); if (!res || rm.status !== 'occupied') return ''; const due = getDueCheckout(res); return due && due.valueOf() <= Date.now() ? ' fd-overdue' : ''; })()}`}
+                    className={`fd-room ${rm.status}${rm.cleanliness_status === 'dirty' || rm.status === 'cleaning' ? ' fd-dirty' : ''}${rm.cleanliness_status === 'out_of_order' ? ' fd-out-of-order' : ''}${(() => { const res = [...activeReservations, ...arrivals, ...departures].find(r => (r.room_id || r.room?.id) === rm.id); if (!res || rm.status !== 'occupied') return ''; const due = getDueCheckout(res); return due && due.valueOf() <= now().valueOf() ? ' fd-overdue' : ''; })()}`}
                     style={{ borderTop: `4px solid ${ROOM_TYPE_COLORS[rm.room_type] || '#94a3b8'}`, position: 'relative' }}
                     onClick={() => handleRoomClick(rm)}
                   >
@@ -80,7 +81,7 @@ export default function RoomGrid({ activeFilter, setActiveFilter, sortedFloors, 
                         let hoursLeft = '';
                         let isOverdue = false;
                         if (res.expected_checkout_time) {
-                          const diffMs = new Date(res.expected_checkout_time) - new Date();
+                          const diffMs = new Date(res.expected_checkout_time) - now();
                           const diff = Math.max(0, Math.ceil(diffMs / 3600000));
                           isOverdue = diffMs <= 0;
                           hoursLeft = diff > 0 ? `${diff}h left` : 'OVERDUE';
@@ -100,7 +101,7 @@ export default function RoomGrid({ activeFilter, setActiveFilter, sortedFloors, 
                       const nights = res.nights || (res.check_in_date && coDate ? Math.max(1, Math.ceil((new Date(coDate) - new Date(res.check_in_date)) / 86400000)) : 0);
                       // 24-hour check-in: due out at the same time they checked in (+24h per night)
                       const due = rm.status === 'occupied' ? getDueCheckout(res) : null;
-                      const isOverdueStay = due && due.valueOf() <= Date.now();
+                      const isOverdueStay = due && due.valueOf() <= now().valueOf();
                       return (
                         <>
                           <div className="fd-room-stay" style={{ fontSize: 8, fontWeight: 700, color: '#64748b', marginTop: 2 }}

@@ -2,7 +2,7 @@ import { useState, useEffect, useRef } from 'react';
 import { DateRange } from 'react-date-range';
 import 'react-date-range/dist/styles.css';
 import 'react-date-range/dist/theme/default.css';
-import dayjs from 'dayjs';
+import dayjs, { now } from '../../../utils/clock';
 import { formatDate, formatCurrency, capitalize } from '../../../utils/formatters';
 import { isOtaSource, OTA_PAYMENT_OPTIONS } from '../../../utils/otaPayer';
 import {
@@ -10,10 +10,10 @@ import {
 } from '../hooks/useReservations';
 
 function parseToDate(val) {
-  if (!val) return new Date();
+  if (!val) return now();
   if (val instanceof Date && !isNaN(val)) return val;
   const d = typeof val === 'string' ? new Date(val + (val.length === 10 ? 'T00:00:00' : '')) : new Date(val);
-  return isNaN(d.getTime()) ? new Date() : d;
+  return isNaN(d.getTime()) ? now() : d;
 }
 
 function DateRangePickerInput({ checkIn, checkOut, onChange }) {

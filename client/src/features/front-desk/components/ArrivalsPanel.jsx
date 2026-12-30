@@ -1,4 +1,5 @@
 import { capitalize } from '../../../utils/formatters';
+import { now } from '../../../utils/clock';
 import { getDueCheckout, formatDue } from '../../../utils/stayTimes';
 
 export default function ArrivalsPanel({ panelTab, setPanelTab, arrivals, departures, setSelectedRoom, setCheckInData, resetCheckInForm, setShowCheckInModal, setCheckOutData, resetCheckOutForm, setShowCheckOutModal, openCancelModal }) {
@@ -50,7 +51,7 @@ export default function ArrivalsPanel({ panelTab, setPanelTab, arrivals, departu
                     {panelTab === 'departures' && (() => {
                       const due = getDueCheckout(item);
                       if (!due) return null;
-                      const overdue = due.valueOf() <= Date.now();
+                      const overdue = due.valueOf() <= now().valueOf();
                       return (
                         <p className="fd-guest-meta" style={{ fontWeight: 700, color: overdue ? '#dc2626' : '#0f766e' }}>
                           <i className={`bi ${overdue ? 'bi-exclamation-triangle-fill' : 'bi-clock'} me-1`}></i>

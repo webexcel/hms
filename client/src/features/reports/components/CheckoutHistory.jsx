@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react';
 import { useApi } from '../../../hooks/useApi';
 import { formatCurrency, formatDate } from '../../../utils/formatters';
 import toast from 'react-hot-toast';
-import dayjs from 'dayjs';
+import dayjs from '../../../utils/clock';
 
 const HOTEL_NAME = 'Hotel Udhayam International';
 const HOTEL_ADDRESS = 'Travellers Bungalow Road, Thiruchendur, Thoothukudi, Tamil Nadu 628215';

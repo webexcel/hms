@@ -45,4 +45,15 @@ const fbPeriodStartAfter = (r) => {
   return created > nextDay ? nextDay : created;
 };
 
-module.exports = { SHIFT_ORDER, faKey, isRealFaClose, isRealFbClose, fbPeriodStartAfter, today, yesterday, ymd };
+// Format A: the next period starts when the last report was saved. A late close (saved the next day)
+// starts it earlier — entries typed in on a working date carry that day's time, not the save time.
+// Money the late close already counted is tagged with it, so it isn't counted twice.
+const faPeriodStartAfter = (h) => {
+  const created = new Date(createdOf(h));
+  if (!h.shift_date || ymd(created) <= ymd(h.shift_date)) return created;
+  const lastShift = (SHIFT_ORDER[h.shift] || 0) >= 2;
+  const from = dayjs(ymd(h.shift_date)).add(lastShift ? 1 : 0, 'day').startOf('day').toDate();
+  return from < created ? from : created;
+};
+
+module.exports = { faPeriodStartAfter, SHIFT_ORDER, faKey, isRealFaClose, isRealFbClose, fbPeriodStartAfter, today, yesterday, ymd };

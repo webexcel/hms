@@ -1,3 +1,4 @@
+const clock = require('../utils/clock');
 const { Op } = require('sequelize');
 const { recalculateBillingTotals, derivePaymentStatus } = require('../utils/billingUtils');
 const { logAudit } = require('../utils/auditLogger');
@@ -26,7 +27,7 @@ const METHODS = ['cash', 'card', 'upi', 'bank_transfer'];
 const HALL_PREFIX = 'Hall Rent';
 
 const r2 = (n) => Math.round((parseFloat(n) || 0) * 100) / 100;
-const istToday = () => new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10);
+const istToday = () => clock.today();
 const bad = (msg) => Object.assign(new Error(msg), { status: 400 });
 const fmtDate = (d) => { const [y, m, dd] = String(d).slice(0, 10).split('-'); return `${dd}-${m}-${y}`; };
 

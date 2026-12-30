@@ -1,7 +1,9 @@
 import { useState, useEffect, useCallback } from 'react';
+import { now } from '../../../utils/clock';
 import { useApi } from '../../../hooks/useApi';
 import { capitalize } from '../../../utils/formatters';
 import toast from 'react-hot-toast';
+import { GUEST_ORDERS_CHANGED, recheckGuestOrders } from '../components/GuestOrdersButton';
 
 const INITIAL_ORDER_FORM = {
   room_id: '',
@@ -9,14 +11,26 @@ const INITIAL_ORDER_FORM = {
   guest_name: '',
 };
 
+// Every category the menu_items table allows: an item in a category missing here cannot be ordered
 export const CATEGORIES = [
   { value: 'breakfast', label: 'Breakfast' },
+  { value: 'lunch', label: 'Lunch' },
   { value: 'starters', label: 'Starters' },
   { value: 'soups', label: 'Soups' },
+  { value: 'salads', label: 'Salads' },
   { value: 'main_course', label: 'Main Course' },
-  { value: 'desserts', label: 'Desserts' },
-  { value: 'beverages', label: 'Beverages' },
+  { value: 'rice_biryani', label: 'Rice & Biryani' },
+  { value: 'indian_breads', label: 'Indian Breads' },
+  { value: 'indian_curries', label: 'Indian Curries' },
+  { value: 'gravy', label: 'Gravy' },
+  { value: 'chinese', label: 'Chinese' },
+  { value: 'dinner', label: 'Dinner' },
   { value: 'snacks', label: 'Snacks' },
+  { value: 'evening_snacks', label: 'Evening Snacks' },
+  { value: 'desserts', label: 'Desserts' },
+  { value: 'juices_shakes', label: 'Juices & Shakes' },
+  { value: 'hot_beverages', label: 'Hot Beverages' },
+  { value: 'beverages', label: 'Beverages' },
 ];
 
 export function useRestaurant() {
@@ -54,7 +68,7 @@ export function useRestaurant() {
 
       const todayOrders = ordersList.filter((o) => {
         const orderDate = new Date(o.created_at || o.createdAt).toDateString();
-        return orderDate === new Date().toDateString();
+        return orderDate === now().toDateString();
       });
       const revenue = todayOrders.reduce((sum, o) => sum + (parseFloat(o.total) || 0), 0);
       const active = ordersList.filter((o) => o.status === 'pending');
@@ -74,6 +88,19 @@ export function useRestaurant() {
   useEffect(() => {
     fetchData();
   }, []);
+
+  // A guest ordered from WhatsApp: refresh the list only, so an order being typed is not disturbed
+  useEffect(() => {
+    const refresh = () => {
+      api.get('/restaurant/orders').then((res) => {
+        const list = res.data?.data || res.data || [];
+        setOrders(list);
+        setStats((s) => ({ ...s, pendingOrders: list.filter((o) => o.status === 'pending').length }));
+      }).catch(() => {});
+    };
+    window.addEventListener(GUEST_ORDERS_CHANGED, refresh);
+    return () => window.removeEventListener(GUEST_ORDERS_CHANGED, refresh);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ---- Order Form Handlers ----
 
@@ -231,6 +258,7 @@ export function useRestaurant() {
       await api.put(`/restaurant/orders/${orderId}/status`, { status });
       toast.success(`Order status updated to ${capitalize(status)}`);
       fetchData();
+      recheckGuestOrders();
     } catch {
       toast.error('Failed to update order status');
     }

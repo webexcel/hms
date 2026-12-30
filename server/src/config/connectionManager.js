@@ -1,5 +1,6 @@
 const { Sequelize, DataTypes } = require('sequelize');
 const { defineTenantModels } = require('../models/defineModels');
+const { stampModels } = require('../utils/clock');
 require('dotenv').config();
 const logger = require('../utils/logger');
 
@@ -124,6 +125,7 @@ function getTenantModels(dbName) {
   );
 
   const models = defineTenantModels(sequelize);
+  stampModels(models);
   tenantCache.set(dbName, models);
   return models;
 }

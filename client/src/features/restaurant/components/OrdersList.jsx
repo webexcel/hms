@@ -61,11 +61,18 @@ const OrdersList = ({ filteredOrders, activeFilter, setActiveFilter, handleUpdat
                 return (
                   <tr key={order.id}>
                     <td style={{ fontSize: 10, color: '#94a3b8' }}>{formatTime(order.created_at || order.createdAt)}</td>
-                    <td><strong style={{ fontSize: 11 }}>{order.order_number || `ORD-${order.id}`}</strong></td>
+                    <td><strong style={{ fontSize: 11 }}>{order.order_number || `ORD-${order.id}`}</strong>
+                      {order.order_number?.startsWith('WA-') && <div style={{ fontSize: 10, color: '#15803d' }}><i className="bi bi-whatsapp me-1"></i>Guest</div>}
+                    </td>
                     <td><strong>{order.room?.room_number || '—'}</strong></td>
                     <td style={{ fontSize: 11 }}>{order.guest ? `${order.guest.first_name} ${order.guest.last_name || ''}`.trim() : '—'}</td>
                     <td style={{ fontSize: 10, maxWidth: 260, color: '#64748b', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                      {(order.items || []).map(it => `${it.item_name} ×${it.quantity}`).join(', ') || '—'}
+                      {order.order_number?.startsWith('WA-') && order.status === 'pending' ? (
+                        <div style={{ whiteSpace: 'normal', color: '#111827', fontSize: 12 }}>
+                          {(order.items || []).map(it => <div key={it.id}>{it.quantity} × {it.item_name}</div>)}
+                          {order.notes && <div style={{ color: '#b45309', fontWeight: 600 }}>Note: {order.notes}</div>}
+                        </div>
+                      ) : (order.items || []).map(it => `${it.item_name} ×${it.quantity}`).join(', ') || '—'}
                     </td>
                     <td className="text-end fw-bold">{formatCurrency(parseFloat(order.total) || 0)}</td>
                     <td>

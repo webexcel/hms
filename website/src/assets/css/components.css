@@ -456,3 +456,53 @@
     padding: 48px 0;
   }
 }
+
+/* Floating WhatsApp button */
+.whatsapp-button {
+  position: fixed;
+  right: 20px;
+  bottom: calc(20px + env(safe-area-inset-bottom, 0px));
+  z-index: 900; /* below the navbar */
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 52px;
+  padding: 0 20px;
+  border-radius: 999px;
+  background: #0f7a5c;
+  color: #fff;
+  font-weight: 600;
+  text-decoration: none;
+  box-shadow: var(--shadow-lg);
+  transition: var(--transition);
+}
+.whatsapp-button i {
+  font-size: 1.5rem;
+  line-height: 1;
+}
+.whatsapp-button:hover,
+.whatsapp-button:focus-visible {
+  background: #0b5f47;
+  color: #fff;
+}
+.whatsapp-button:focus-visible {
+  outline: 3px solid var(--color-gold);
+  outline-offset: 3px;
+}
+@media (max-width: 576px) {
+  .whatsapp-button {
+    right: 16px;
+    width: 56px;
+    height: 56px;
+    padding: 0;
+    justify-content: center;
+  }
+  .whatsapp-button span {
+    display: none;
+  }
+}
+@media print {
+  .whatsapp-button {
+    display: none;
+  }
+}

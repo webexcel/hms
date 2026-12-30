@@ -1,6 +1,8 @@
+const clock = require('../utils/clock');
 const { Op } = require('sequelize');
 const { recalculateBillingTotals } = require('../utils/billingUtils');
 const { logAudit } = require('../utils/auditLogger');
+const { PREFIX: GUEST_ORDER, notifyDeclined } = require('../services/whatsapp/foodOrders');
 
 const listOrders = async (req, res, next) => {
   try {
@@ -61,6 +63,18 @@ const listOrders = async (req, res, next) => {
         totalPages: Math.ceil(count / limit)
       }
     });
+  } catch (error) {
+    next(error);
+  }
+};
+
+// GET /orders/guest-pending — orders guests placed from WhatsApp that nobody has handled yet
+const guestPending = async (req, res, next) => {
+  try {
+    const orders = await req.db.RestaurantOrder.count({
+      where: { status: 'pending', order_number: { [Op.like]: `${GUEST_ORDER}%` } },
+    });
+    res.json({ orders });
   } catch (error) {
     next(error);
   }
@@ -179,7 +193,9 @@ const updateOrder = async (req, res, next) => {
       return res.status(400).json({ success: false, message: 'This bill is paid or posted to a room — use Cancel Bill (admin only).' });
     }
 
+    const declined = status === 'cancelled' && order.status === 'pending';
     await order.update({ status });
+    if (declined) await notifyDeclined(req.db, order);
 
     const updatedOrder = await RestaurantOrder.findByPk(id, {
       include: [{ model: RestaurantOrderItem, as: 'items' }]
@@ -243,7 +259,7 @@ const postToRoom = async (req, res, next) => {
       quantity: 1,
       gst_rate: 0,
       hsn_code: '996331',
-      date: new Date(),
+      date: clock.now(),
     });
 
     await order.update({ posted_to_room: true });
@@ -364,7 +380,7 @@ const payOrder = async (req, res, next) => {
     await order.update({
       payment_status: 'paid',
       payment_method: payment_method || 'cash',
-      paid_at: new Date(),
+      paid_at: clock.now(),
       status: 'completed',
     });
 
@@ -487,6 +503,7 @@ const cancelOrder = async (req, res, next) => {
 module.exports = {
   cancelOrder,
   listOrders,
+  guestPending,
   createOrder,
   updateOrder,
   postToRoom,

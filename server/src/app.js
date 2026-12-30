@@ -33,6 +33,8 @@ const expenseRoutes = require('./routes/expenses');
 const banquetRoutes = require('./routes/banquet');
 const otaRoutes = require('./routes/ota');
 const whatsappRoutes = require('./routes/whatsapp');
+const whatsappWebhookRoutes = require('./routes/whatsappWebhook');
+const foodOrderRoutes = require('./routes/foodOrder');
 
 const app = express();
 
@@ -44,6 +46,9 @@ app.use(helmet({
   contentSecurityPolicy: false,
   crossOriginEmbedderPolicy: false,
 }));
+
+// Guest food order page (before CORS: see the route file)
+app.use('/order', foodOrderRoutes);
 
 // CORS configuration
 const allowedOrigins = process.env.NODE_ENV === 'production'
@@ -163,6 +168,7 @@ app.use('/api/v1/ota', otaRoutes);
 app.use('/api/v1/whatsapp', whatsappRoutes);
 app.use('/api/v1/users', userRoutes);
 app.use('/api/v1/channels', channelRoutes);
+app.use('/api/v1/webhooks/whatsapp', whatsappWebhookRoutes); // before the OTA webhooks: Meta has no API key
 app.use('/api/v1/webhooks', webhookRoutes);
 
 // Health check — lightweight liveness probe

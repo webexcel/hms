@@ -1,5 +1,6 @@
 const cron = require('node-cron');
 const dayjs = require('dayjs');
+const { readWorkingDate } = require('../utils/clock');
 const { Op } = require('sequelize');
 const logger = require('../utils/logger');
 const { getDueCheckout } = require('../utils/stayTimes');
@@ -107,7 +108,7 @@ function startScheduler() {
     try {
       await forEachTenant(async (db) => {
         const { Reservation, Room } = db;
-        const today = dayjs().format('YYYY-MM-DD');
+        const today = (await readWorkingDate(db)) || dayjs().format('YYYY-MM-DD');
 
         const todayArrivals = await Reservation.findAll({
           where: {
@@ -137,6 +138,8 @@ function startScheduler() {
       await forEachTenant(async (db) => {
         const { Reservation, Room } = db;
         const today = dayjs().format('YYYY-MM-DD');
+        // Staff are still entering an earlier day: these guests may have come
+        if (await readWorkingDate(db)) return;
 
         // Reservations where check_out_date <= today, never checked in
         const noShows = await Reservation.findAll({
@@ -283,10 +286,12 @@ function startScheduler() {
     try {
       await forEachTenant(async (db) => {
         const { Reservation, Room } = db;
-        const today = dayjs().format('YYYY-MM-DD');
+        const workingDate = await readWorkingDate(db);
+        const today = workingDate || dayjs().format('YYYY-MM-DD');
 
         // 1. Mark no-shows: checkout date passed, never checked in
-        const noShows = await Reservation.findAll({
+        // (not while staff are still entering an earlier day: these guests may have come)
+        const noShows = workingDate ? [] : await Reservation.findAll({
           where: {
             status: { [Op.in]: ['pending', 'confirmed'] },
             check_out_date: { [Op.lte]: today },

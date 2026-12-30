@@ -5,6 +5,7 @@ import { Modal } from 'react-bootstrap';
 import useDocumentTitle from '../hooks/useDocumentTitle';
 import { useApi } from '../hooks/useApi';
 import { useAuth } from '../context/AuthContext';
+import ChatsTab from '../features/whatsapp/ChatsTab';
 import { refreshWhatsAppStatus } from '../features/whatsapp/useWhatsAppStatus';
 
 const STATUS = {
@@ -14,7 +15,7 @@ const STATUS = {
   read: { bg: '#cffafe', fg: '#155e75', label: 'Read' },
   failed: { bg: '#fee2e2', fg: '#991b1b', label: 'Failed' },
 };
-const TRIGGER = { auto: 'Automatic', manual: 'Sent by staff', resend: 'Resent', test: 'Test' };
+const TRIGGER = { auto: 'Automatic', manual: 'Sent by staff', resend: 'Resent', test: 'Test', bot: 'Automatic reply' };
 const fmtPhone = (p) => (p && /^91\d{10}$/.test(p) ? `+91 ${p.slice(2, 7)} ${p.slice(7)}` : p);
 
 function Badge({ status }) {
@@ -184,6 +185,10 @@ function SettingsTab({ settings, setSettings, canEdit }) {
   const { put, post } = useApi();
   const [form, setForm] = useState(() => ({
     enabled: settings.enabled,
+    auto_reply: settings.auto_reply,
+    food_orders: settings.food_orders,
+    food_from: settings.food_from,
+    food_to: settings.food_to,
     language: settings.language,
     staff_numbers: settings.staff_numbers.join(', '),
     types: settings.types.map(t => ({ type: t.type, enabled: t.enabled, template: t.template })),
@@ -222,6 +227,33 @@ function SettingsTab({ settings, setSettings, canEdit }) {
                 <label className="form-check-label fw-bold" htmlFor="wa-on">Send WhatsApp messages automatically</label>
               </div>
               <small className="text-muted">Turn off to stop every automatic message. Staff can still send by hand.</small>
+              <div className="form-check form-switch mt-3" style={{ fontSize: 16 }}>
+                <input className="form-check-input" type="checkbox" id="wa-auto-reply" checked={form.auto_reply} disabled={!canEdit}
+                  onChange={e => setForm(f => ({ ...f, auto_reply: e.target.checked }))} />
+                <label className="form-check-label fw-bold" htmlFor="wa-auto-reply">Reply to guests with a menu</label>
+              </div>
+              <small className="text-muted">A guest who starts a chat gets three buttons: Room service, My bill, Talk to reception. Someone writing from the website gets a welcome message instead.</small>
+              <div className="form-check form-switch mt-3" style={{ fontSize: 16 }}>
+                <input className="form-check-input" type="checkbox" id="wa-food" checked={form.food_orders} disabled={!canEdit || !settings.food_page_ready}
+                  onChange={e => setForm(f => ({ ...f, food_orders: e.target.checked }))} />
+                <label className="form-check-label fw-bold" htmlFor="wa-food">Guests can order food</label>
+              </div>
+              <small className="text-muted">
+                {settings.food_page_ready
+                  ? 'Room service sends checked-in guests a link to the restaurant menu. Needs the menu reply above. Orders appear in Restaurant.'
+                  : 'Add PUBLIC_API_URL to the server settings (.env) first.'}
+              </small>
+              {form.food_orders && (
+                <div className="d-flex align-items-center gap-2 mt-2" style={{ fontSize: 13 }}>
+                  <label htmlFor="wa-food-from">Orders from</label>
+                  <input id="wa-food-from" type="time" className="form-control form-control-sm" style={{ width: 120 }} value={form.food_from} disabled={!canEdit}
+                    onChange={e => setForm(f => ({ ...f, food_from: e.target.value }))} />
+                  <label htmlFor="wa-food-to">to</label>
+                  <input id="wa-food-to" type="time" className="form-control form-control-sm" style={{ width: 120 }} value={form.food_to} disabled={!canEdit}
+                    onChange={e => setForm(f => ({ ...f, food_to: e.target.value }))} />
+                  <span className="text-muted">Leave both empty for all day</span>
+                </div>
+              )}
             </div>
             <div style={{ fontSize: 12 }} className="text-muted text-end">
               Phone number ID {settings.phone_number_id || '-'}<br />Business ID {settings.business_id || '-'}
@@ -325,7 +357,7 @@ export default function WhatsAppPage() {
   const { get } = useApi();
   const { user } = useAuth();
   const canEdit = ['admin', 'manager'].includes(user?.role);
-  const [tab, setTab] = useState('messages');
+  const [tab, setTab] = useState('chats');
   const [settings, setSettings] = useState(null);
 
   useEffect(() => {
@@ -343,12 +375,13 @@ export default function WhatsAppPage() {
         </div>
       )}
       <ul className="nav nav-tabs mb-3">
-        <li className="nav-item"><button className={`nav-link ${tab === 'messages' ? 'active' : ''}`} onClick={() => setTab('messages')}><i className="bi bi-chat-dots me-1"></i>Messages</button></li>
+        <li className="nav-item"><button className={`nav-link ${tab === 'chats' ? 'active' : ''}`} onClick={() => setTab('chats')}><i className="bi bi-whatsapp me-1"></i>Chats</button></li>
+        <li className="nav-item"><button className={`nav-link ${tab === 'messages' ? 'active' : ''}`} onClick={() => setTab('messages')}><i className="bi bi-send me-1"></i>Sent messages</button></li>
         <li className="nav-item"><button className={`nav-link ${tab === 'settings' ? 'active' : ''}`} onClick={() => setTab('settings')}><i className="bi bi-sliders me-1"></i>Settings</button></li>
       </ul>
-      {tab === 'messages'
-        ? <MessagesTab types={settings.types} />
-        : <SettingsTab settings={settings} setSettings={setSettings} canEdit={canEdit} />}
+      {tab === 'chats' && <ChatsTab />}
+      {tab === 'messages' && <MessagesTab types={settings.types} />}
+      {tab === 'settings' && <SettingsTab settings={settings} setSettings={setSettings} canEdit={canEdit} />}
     </div>
   );
 }

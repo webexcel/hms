@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import dayjs, { now, workingDate } from '../../../utils/clock';
 import { Modal } from 'react-bootstrap';
 import { formatDate, formatCurrency, capitalize } from '../../../utils/formatters';
 import { gstInclusiveRate, gstExclusiveRate } from '../hooks/useFrontDesk';
@@ -685,8 +686,10 @@ export default function CheckOutModal({
             {/* Backdated check-out: the guest left earlier but it wasn't entered then */}
             {setCheckOutAt && (() => {
               const toLocal = (d) => { const x = new Date(d); x.setMinutes(x.getMinutes() - x.getTimezoneOffset()); return x.toISOString().slice(0, 16); };
-              const nowLocal = toLocal(new Date());
-              const weekAgo = toLocal(Date.now() - 7 * 864e5);
+              const nowLocal = toLocal(now());
+              // Entering a past working date: any time of that day can be chosen
+              const latest = workingDate ? toLocal(dayjs().endOf('day').toDate()) : nowLocal;
+              const weekAgo = toLocal(now().valueOf() - 7 * 864e5);
               const inAt = checkOutData?.actual_check_in ? toLocal(checkOutData.actual_check_in) : '';
               const minAt = inAt && inAt > weekAgo ? inAt : weekAgo;
               return (
@@ -694,13 +697,13 @@ export default function CheckOutModal({
                   <div className="form-check">
                     <input className="form-check-input" type="checkbox" id="backdateCheckout" checked={!!checkOutAt}
                       onChange={e => setCheckOutAt(e.target.checked ? nowLocal : '')} />
-                    <label className="form-check-label" htmlFor="backdateCheckout">Guest left earlier (backdate check-out)</label>
+                    <label className="form-check-label" htmlFor="backdateCheckout">{workingDate ? 'Choose the check-out time' : 'Guest left earlier (backdate check-out)'}</label>
                   </div>
                   {!!checkOutAt && (
                     <div className="d-flex align-items-center gap-2 mt-2 flex-wrap" style={{ background: '#fff7ed', border: '1px solid #fed7aa', borderRadius: 8, padding: '8px 12px' }}>
                       <label htmlFor="checkOutAt" style={{ fontSize: 13, fontWeight: 600, color: '#9a3412' }}>Checked out at</label>
                       <input id="checkOutAt" type="datetime-local" className="form-control form-control-sm" style={{ width: 210 }}
-                        value={checkOutAt} min={minAt} max={nowLocal} onChange={e => setCheckOutAt(e.target.value)} />
+                        value={checkOutAt} min={minAt} max={latest} onChange={e => setCheckOutAt(e.target.value)} />
                       <small style={{ color: '#9a3412', fontSize: 11 }}>
                         Shown in Checkout History and reports with this time. Up to 7 days back, not before check-in.
                       </small>

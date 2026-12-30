@@ -1,6 +1,7 @@
 const jwt = require('jsonwebtoken');
 const { jwtSecret } = require('../config/auth');
 const { getTenantModels } = require('../config/connectionManager');
+const clock = require('../utils/clock');
 
 async function authenticate(req, res, next) {
   try {
@@ -20,16 +21,20 @@ async function authenticate(req, res, next) {
     const models = getTenantModels(decoded.tenant_db);
     req.db = models;
 
-    const user = await models.User.findByPk(decoded.id, {
-      attributes: ['id', 'username', 'email', 'full_name', 'role', 'is_active'],
-    });
+    const [user, workingDate] = await Promise.all([
+      models.User.findByPk(decoded.id, {
+        attributes: ['id', 'username', 'email', 'full_name', 'role', 'is_active'],
+      }),
+      clock.readWorkingDate(models),
+    ]);
 
     if (!user || !user.is_active) {
       return res.status(401).json({ error: 'User not found or inactive' });
     }
 
     req.user = user;
-    next();
+    // The rest of this request runs on the hotel's working date, when one is set
+    clock.run(workingDate, next);
   } catch (error) {
     if (error.name === 'TokenExpiredError') {
       return res.status(401).json({ error: 'Token expired' });

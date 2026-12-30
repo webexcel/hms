@@ -1,3 +1,4 @@
+const clock = require('../utils/clock');
 const { Op } = require('sequelize');
 const { recalculateBillingTotals } = require('../utils/billingUtils');
 
@@ -161,8 +162,8 @@ const updateOrder = async (req, res, next) => {
     const updateData = {};
     if (status) {
       updateData.status = status;
-      if (status === 'collected') updateData.collected_at = new Date();
-      if (status === 'delivered') updateData.delivered_at = new Date();
+      if (status === 'collected') updateData.collected_at = clock.now();
+      if (status === 'delivered') updateData.delivered_at = clock.now();
     }
     if (notes !== undefined) updateData.notes = notes;
 
@@ -226,7 +227,7 @@ const postToRoom = async (req, res, next) => {
       quantity: 1,
       gst_rate: 18,
       hsn_code: '999713',
-      date: new Date(),
+      date: clock.now(),
     });
 
     await order.update({ posted_to_room: true });

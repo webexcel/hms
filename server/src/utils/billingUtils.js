@@ -1,3 +1,4 @@
+const clock = require('./clock');
 const { getGstRateByItemType, calculateGst, getHsnCode } = require('./gst');
 
 /**
@@ -140,7 +141,7 @@ const createReservationBillingItems = async (BillingItem, billingId, reservation
     amount: Math.round(roomAmount * 100) / 100,
     gst_rate: getGstRateByItemType('room_charge', roomAmount),
     hsn_code: getHsnCode('room_charge'),
-    date: new Date(),
+    date: clock.now(),
   }, queryOpts));
 
   // Misc charge (no GST) — based on adults count. Complimentary stays carry no misc / extra bed charges.
@@ -162,7 +163,7 @@ const createReservationBillingItems = async (BillingItem, billingId, reservation
         amount: Math.round(miscTotal * 100) / 100,
         gst_rate: 0, // No GST on misc
         hsn_code: '',
-        date: new Date(),
+        date: clock.now(),
       }, queryOpts));
     }
   }
@@ -181,7 +182,7 @@ const createReservationBillingItems = async (BillingItem, billingId, reservation
       amount: Math.round(extraBedTotal * 100) / 100,
       gst_rate: getGstRateByItemType('service', extraBedTotal),
       hsn_code: getHsnCode('room_charge'),
-      date: new Date(),
+      date: clock.now(),
     }, queryOpts));
   }
 

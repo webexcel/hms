@@ -1,4 +1,5 @@
 import { useState, useMemo } from 'react';
+import { now } from '../../../utils/clock';
 import { useApi } from '../../../hooks/useApi';
 import { formatCurrency, formatDate } from '../../../utils/formatters';
 import toast from 'react-hot-toast';
@@ -113,7 +114,7 @@ export default function WalkInBills({ filteredOrders, fetchOrders, menuByCategor
 
   // Today's totals — all orders (walk-in + room service)
   const todayTotals = useMemo(() => {
-    const today = new Date().toDateString();
+    const today = now().toDateString();
     const todayOrders = (filteredOrders || []).filter(o => {
       if (o.status === 'cancelled') return false;
       const d = new Date(o.created_at || o.createdAt).toDateString();
@@ -385,7 +386,7 @@ export default function WalkInBills({ filteredOrders, fetchOrders, menuByCategor
 
       {/* Today's All Orders List */}
       {(() => {
-        const today = new Date().toDateString();
+        const today = now().toDateString();
         const allTodayOrders = (filteredOrders || []).filter(o => {
           if (o.status === 'cancelled') return false;
           const d = new Date(o.created_at || o.createdAt).toDateString();

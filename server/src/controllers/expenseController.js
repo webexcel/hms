@@ -1,5 +1,6 @@
 const { Op } = require('sequelize');
 const dayjs = require('dayjs');
+const clock = require('../utils/clock');
 const { isRealFbClose, fbPeriodStartAfter, yesterday } = require('../utils/shiftClose');
 
 // GET /format-b — Today's Format B report (auto-fetched)
@@ -7,7 +8,7 @@ const getFormatB = async (req, res, next) => {
   try {
     const { ExpenseReport, ExpenseEntry, ShiftHandover } = req.db;
     const { date } = req.query;
-    const reportDate = date || dayjs().format('YYYY-MM-DD');
+    const reportDate = date || clock.today();
 
     // Check if Format B already saved for this date
     const fbSaved = await ExpenseReport.findOne({
@@ -47,7 +48,7 @@ const getFormatB = async (req, res, next) => {
     // Yesterday is still the running day while it hasn't been closed and nothing later has:
     // the HR day being closed after midnight
     let isCurrentReport = !dayjs(reportDate).isBefore(dayjs(), 'day');
-    if (!isCurrentReport && reportDate === yesterday()) {
+    if (!isCurrentReport && reportDate === yesterday() && !clock.workingDate()) {
       const later = await ExpenseReport.count({
         where: { report_number: { [Op.regexp]: '^FB-[0-9]+$' }, report_date: { [Op.gte]: reportDate } },
       });
@@ -169,7 +170,7 @@ const saveFormatB = async (req, res, next) => {
     const { ExpenseReport, ShiftHandover } = req.db;
     const { report_date, opening_balance, cash_from_fo, cash_from_bank, cash_from_gpay, cash_to_bank, fo_paid_expenses, total_expenses, closing_balance, notes } = req.body;
 
-    const reportDt = report_date || dayjs().format('YYYY-MM-DD');
+    const reportDt = report_date || clock.today();
 
     // Check if Format B already exists for this date
     const existing = await ExpenseReport.findOne({
@@ -212,7 +213,7 @@ const saveFormatB = async (req, res, next) => {
 
     const record = await ExpenseReport.create({
       report_number: reportNumber,
-      report_date: report_date || dayjs().format('YYYY-MM-DD'),
+      report_date: report_date || clock.today(),
       opening_balance: parseFloat(opening_balance) || 0,
       cash_from_fo: parseFloat(cash_from_fo) || 0,
       cash_from_bank: parseFloat(cash_from_bank) || 0,
@@ -262,7 +263,7 @@ const createExpense = async (req, res, next) => {
     }
 
     const record = await ExpenseEntry.create({
-      expense_date: expense_date || dayjs().format('YYYY-MM-DD'),
+      expense_date: expense_date || clock.today(),
       category,
       description,
       amount: parseFloat(amount),
@@ -313,7 +314,7 @@ const reverseExpense = async (req, res, next) => {
 
     const who = req.user?.full_name || req.user?.username || 'user';
     const reversal = await ExpenseEntry.create({
-      expense_date: dayjs().format('YYYY-MM-DD'),
+      expense_date: clock.today(),
       category: record.category,
       description: `Reversed: ${record.description} (${dayjs(record.expense_date).format('DD MMM')}) — ${reason}`.slice(0, 500),
       amount: -Math.abs(parseFloat(record.amount)),
@@ -343,7 +344,7 @@ const createGpayTransfer = async (req, res, next) => {
     const record = await GpayTransfer.create({
       amount: parseFloat(amount),
       notes: notes || null,
-      transfer_date: transfer_date || dayjs().format('YYYY-MM-DD'),
+      transfer_date: transfer_date || clock.today(),
       created_by: req.user?.id || null,
     });
     res.status(201).json(record);
@@ -374,7 +375,7 @@ const createBankWithdrawal = async (req, res, next) => {
     const record = await BankWithdrawal.create({
       amount: parseFloat(amount),
       notes: notes || null,
-      withdrawal_date: withdrawal_date || dayjs().format('YYYY-MM-DD'),
+      withdrawal_date: withdrawal_date || clock.today(),
       created_by: req.user?.id || null,
     });
     res.status(201).json(record);
@@ -405,7 +406,7 @@ const createBankDeposit = async (req, res, next) => {
     const record = await BankDeposit.create({
       amount: parseFloat(amount),
       notes: notes || null,
-      deposit_date: deposit_date || dayjs().format('YYYY-MM-DD'),
+      deposit_date: deposit_date || clock.today(),
       created_by: req.user?.id || null,
     });
     res.status(201).json(record);

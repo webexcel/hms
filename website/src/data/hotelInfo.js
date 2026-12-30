@@ -9,7 +9,10 @@ export const hotelInfo = {
   pincode: '628215',
   fullAddress: 'Travellers Bungalow Road, Thiruchendur, Thoothukudi, Tamil Nadu 628215',
   phone: '04639-242566',
-  mobile: '+91 9554404292',
+  mobile: '+91 9884404292',
+  // Number the website's WhatsApp button opens: country code + number, digits only.
+  // This is the landline, connected to the WhatsApp API: chats reach the PMS (WhatsApp → Chats).
+  whatsapp: '914639242566',
   email: 'udhayam.intl@gmail.com',
   website: 'www.udhayaminternational.com',
   checkIn: '12:00 PM',
